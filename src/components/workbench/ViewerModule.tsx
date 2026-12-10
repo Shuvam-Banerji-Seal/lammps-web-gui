@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import MoleculeCanvas from '../../components/MoleculeCanvas';
-import { detectFileFormat, detectFormatFromContent } from '../../services/fileFormat';
+import { chooseUploadFormat, detectFileFormat } from '../../services/fileFormat';
 import { parseInWorker } from '../../services/parserClient';
 import {
   MoleculeData, VisualizationConfig, VisualizationMode, FileFormat,
@@ -128,20 +128,8 @@ export const nextTabIndex = (current: number, count: number, key: string): numbe
   return i;
 };
 
-/**
- * Format for an uploaded file. Trusted structure extensions keep their
- * extension mapping; a generic (.txt) or unknown extension is sniffed from
- * the content so a plain-text XYZ file is not forced through the LAMMPS parser.
- */
-const KNOWN_STRUCTURE_EXTENSIONS: ReadonlySet<string> = new Set([
-  'xyz', 'pdb', 'ent', 'cif', 'mmcif', 'lammpstrj', 'dump', 'data', 'lammps', 'lmp',
-]);
-
-export const chooseUploadFormat = (filename: string, content: string): FileFormat => {
-  const ext = filename.toLowerCase().split('.').pop() ?? '';
-  if (ext !== '' && KNOWN_STRUCTURE_EXTENSIONS.has(ext)) return detectFileFormat(filename);
-  return detectFormatFromContent(content);
-};
+/** Format for an uploaded file (fileFormat.ts): trusted extensions by name, the rest sniffed from the content. */
+export { chooseUploadFormat };
 
 /** Base defaults, optionally overridden by a shared-view ?s= token (P3). */
 const initialConfig = (): VisualizationConfig => ({

@@ -103,9 +103,12 @@ export const inheritTypeInfo = (
 ): MoleculeData => {
   if (!from || from.natoms !== data.atoms.length) return data;
   const types = Object.values(data.atomTypes);
-  if (!types.every((t) => from.atomTypes[t.id] !== undefined)) return data;
+  // every type of the first frame must be a type of the data file; a type that only later frames carry (fix deposit)
+  // may be missing from it, and is then left as the trajectory has it
+  if (!types.every((t) => t.count === 0 || from.atomTypes[t.id] !== undefined)) return data;
   const updates: Record<number, { element?: string; label?: string; mass?: number }> = {};
   for (const t of types) {
+    if (from.atomTypes[t.id] === undefined) continue;
     if (t.element !== 'X' || t.label !== genericLabel(t.id)) continue; // the trajectory named this type
     const p = from.atomTypes[t.id];
     updates[t.id] = { element: p.element, label: p.label, mass: p.mass };

@@ -2,7 +2,7 @@ import { Atom, MoleculeData, AtomTypeInfo, BoxBounds, TrajectoryFrame } from '..
 import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
 import { inferBonds } from './bondInference';
 import { atomicNumberByType } from './elementTypes';
-import { resolveElementFromMass } from './parser';
+import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './parser';
 
 /**
  * Parser for native LAMMPS dump trajectories (dump custom / dump atom text
@@ -39,6 +39,10 @@ import { resolveElementFromMass } from './parser';
  *    (dump_modify types labels) or a `mass` column (nearest element within
  *    0.5 u, the .data parser's rule). With an `element` column the atom's
  *    type is that element's atomic number (one type per element, as before).
+ *    A mass column names no element in lj, si, cgs, micro or nano units (an
+ *    ITEM: UNITS block, dump_modify units yes), or, when the dump does not
+ *    say, when its masses look like lj reduced units (all at most 3.5 and
+ *    none hydrogen's 1.008): lj mass 1 is not hydrogen.
  *    Otherwise the atom keeps its LAMMPS type and the type's element is
  *    unknown ('X'): a type NUMBER is never read as an atomic number (types
  *    are numbered in the input's own order, so type 2 is as likely H as He;
@@ -49,8 +53,10 @@ import { resolveElementFromMass } from './parser';
  *  - q / mol columns honored when present; arbitrary extra columns ignored.
  *
  * Multi-frame: every block becomes a TrajectoryFrame; the FIRST frame
- * defines atoms/box/type metadata (topology assumed stable), min/max/center
- * span ALL frames so camera framing never jumps during playback.
+ * defines atoms/box (topology assumed stable), min/max/center span ALL frames
+ * so camera framing never jumps during playback. The type table covers the
+ * types of EVERY frame: a type that first appears later (fix deposit, fix
+ * pour, a dump of a dynamic group) still gets its element, label and colour.
  */
 
 const isInt = (s: string) => /^-?\d+$/.test(s);
@@ -269,9 +275,13 @@ export const parseDumpFile = (data: string): MoleculeData => {
   const frames: ParsedFrame[] = [];
   const types = newTypeTable();
 
+  let units: string | undefined;
+
   let i = 0;
   while (i < lines.length) {
     const line = lines[i].trim();
+    // dump_modify units yes: "ITEM: UNITS" and the units style on the next line (before the first ITEM: TIMESTEP)
+    if (line.startsWith('ITEM: UNITS')) { units = lines[i + 1]?.trim().split(/\s+/)[0]; i += 2; continue; }
     if (!line.startsWith('ITEM: TIMESTEP')) { i++; continue; }
 
     // TIMESTEP
@@ -364,16 +374,20 @@ export const parseDumpFile = (data: string): MoleculeData => {
   if (!first) throw new Error('Invalid LAMMPS dump: no ITEM: TIMESTEP frames found');
   if (!first.box) throw new Error('Invalid LAMMPS dump: first frame lacks ITEM: BOX BOUNDS');
 
-  // --- Type metadata from the reference frame ---
+  // --- Type metadata, over every frame ---
   // The element of a type: the element column or an element type label, else the mass column (nearest element
-  // within 0.5 u), else unknown ('X'). The type number itself says nothing about the element.
+  // within 0.5 u, only when masses are amu), else unknown ('X'). The type number itself says nothing about the element.
+  // Counts are those of the first frame (0 for a type that appears later).
   const atomTypes: Record<number, AtomTypeInfo> = {};
   const counts = new Map<number, number>();
   for (const a of first.atoms) counts.set(a.type, (counts.get(a.type) ?? 0) + 1);
-  for (const type of [...counts.keys()].sort((a, b) => a - b)) {
+  const allTypes = new Set<number>(counts.keys());
+  for (let f = 1; f < frames.length; f++) for (const a of frames[f].atoms) allTypes.add(a.type);
+  const massIsAmu = massesAreAmu(units) ?? !looksReducedMasses([...types.masses.values()]);
+  for (const type of [...allTypes].sort((a, b) => a - b)) {
     const fileMass = types.masses.get(type);
     let element = types.elements.get(type);
-    if (!element && fileMass !== undefined && fileMass > 0) {
+    if (!element && fileMass !== undefined && fileMass > 0 && massIsAmu) {
       const byMass = resolveElementFromMass(fileMass).symbol;
       if (byMass !== 'X') element = byMass;
     }
@@ -384,7 +398,7 @@ export const parseDumpFile = (data: string): MoleculeData => {
       mass: fileMass ?? elem?.mass ?? 0,
       element: elem?.symbol ?? 'X',
       label: elem ? `${elem.name} (${elem.symbol})` : name,
-      count: counts.get(type)!,
+      count: counts.get(type) ?? 0,
     };
   }
 

@@ -283,7 +283,7 @@ describe('real-world corpus wave 3 (ELASTIC_T / MC-LOOP / SPIN / HEAT / COUPLE)'
     const { model, stats } = parseScript(IN_HEAT);
     expect(stats.raw).toBe(0);
     const defIds = model.steps.map(s => s.defId);
-    expect(defIds).toContain('compute'); // temp/region
+    expect(defIds).toContain('compute_temp_region'); // temp/region now has its own editor
     expect(defIds).toContain('fix_any'); // heat + ehex
     const out = generateScript(model).text;
     expect(out).toContain('fix hot all heat 1 100 0.1 hot_region');

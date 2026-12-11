@@ -1,0 +1,9 @@
+engine/out/
+sims/*/out/
+sims/*/log.txt
+sims/micelle/data.micelle
+sims/peptide/data.peptide
+sims/shear/Ni_u3.eam
+film/cache/
+film/out/
+__pycache__/

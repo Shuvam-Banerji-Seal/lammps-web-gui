@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "commonjs", "moduleResolution": "node10", "ignoreDeprecations": "6.0",
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"], "skipLibCheck": true, "noCheck": true,
+    "outDir": "out", "rootDir": "../../../src", "allowJs": true, "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true, "experimentalDecorators": true, "useDefineForClassFields": false,
+    "esModuleInterop": true, "types": []
+  },
+  "files": ["../../../src/engine/interpreter.ts"]
+}

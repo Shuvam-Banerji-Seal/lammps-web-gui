@@ -1016,6 +1016,15 @@ const PAIR_POPULAR: { style: string; coeffHelp: string }[] = [
   { style: 'gran/hooke', coeffHelp: '(coeffs are on pair_style; use `pair_coeff * *`)' },
   { style: 'gran/hooke/history', coeffHelp: '(coeffs are on pair_style; use `pair_coeff * *`)' },
   { style: 'gran/hertz/history', coeffHelp: '(coeffs are on pair_style; use `pair_coeff * *`)' },
+  // pair_class2.html: "The *lj/class2* styles compute a 6/9 Lennard-Jones potential"; "The *lj/class2/coul/cut* and
+  // *lj/class2/coul/long* styles add a Coulombic term"; coefficients epsilon, sigma, cutoff1 (cutoff2).
+  { style: 'lj/class2', coeffHelp: 'type1 type2 epsilon sigma cutoff' },
+  { style: 'lj/class2/coul/long', coeffHelp: 'type1 type2 epsilon sigma cutoff' },
+  // pair_harmonic_cut.html: "Note that the usual 1/2 factor is included in k"; pair_coeff arguments k and r_c
+  { style: 'harmonic/cut', coeffHelp: 'type1 type2 k r_c' },
+  { style: 'sw/mod', coeffHelp: 'type1..N potential-file' },
+  // pair_pace.html: "pair_coeff * * file elem1 ... elemN"
+  { style: 'pace', coeffHelp: '* * potential.yace elem1 .. elemN' },
   { style: 'hybrid', coeffHelp: 'sub-style args… (advanced)' },
 ];
 
@@ -1030,9 +1039,14 @@ const PAIR_POPULAR: { style: string; coeffHelp: string }[] = [
  * - pair_meam_spline.html Syntax: "pair_style meam/spline"
  * - pair_snap.html Syntax: "pair_style snap"
  * - pair_adp.html Syntax: "pair_style adp"
+ * - pair_sw.html Syntax: "pair_style style keyword values" with "style = *sw* or *sw/mod*" and "*maxdelcs* value =
+ *   delta1 delta2 (optional, sw/mod only)"
+ * - pair_pace.html: "pair_style pace [recursive|product] [chunksize N] [neigh auto|shared|global]"
+ * - pair_harmonic_cut.html: the pair_coeff arguments are k and r_c; pair_style harmonic/cut takes no arguments
  */
 const PAIR_STYLE_NO_ARGS = new Set([
   'eam', 'eam/alloy', 'eam/fs', 'eam/he', 'eam/cd', 'tersoff', 'sw', 'edip', 'meam', 'meam/spline', 'snap', 'adp',
+  'sw/mod', 'pace', 'harmonic/cut',
 ]);
 
 export const INTERACTION_COMMANDS: CommandDef[] = [
@@ -1086,9 +1100,11 @@ export const INTERACTION_COMMANDS: CommandDef[] = [
     category: 'Long range',
     doc: 'https://docs.lammps.org/kspace_style.html',
     params: [
-      en('style', 'Style', ['pppm', 'pppm/disp', 'pppm/tip4p', 'ewald', 'ewald/disp', 'msm', 'pppm/stagger', 'none'], 'pppm'),
+      en('style', 'Style', ['pppm', 'pppm/disp', 'pppm/tip4p', 'pppm/cg', 'ewald', 'ewald/disp', 'msm', 'pppm/stagger', 'none'], 'pppm'),
       num('precision', 'Relative force accuracy', '1.0e-4'),
     ],
+    // pppm/cg: docs.lammps.org/kspace_style.html: "The *pppm/cg* style is identical to the *pppm* style except that it
+    // has an optimization for systems where most particles are uncharged." It takes the same accuracy argument.
     build: v => [line('kspace_style', v.style, v.style === 'none' ? '' : v.precision)],
   },
   {
@@ -1148,6 +1164,45 @@ export const INTERACTION_COMMANDS: CommandDef[] = [
     params: [en('style', 'Style', ['none', 'zero', 'harmonic', 'cvff', 'umbrella', 'fourier', 'ring',
       'cossq', 'class2', 'hybrid'], 'harmonic')],
     build: v => [line('improper_style', v.style)],
+  },
+  {
+    id: 'pair_style_charmm',
+    command: 'pair_style',
+    label: 'pair_style lj/charmm/coul/long — CHARMM LJ with switching + long-range Coulomb',
+    section: 'interactions',
+    category: 'Pair styles',
+    doc: 'https://docs.lammps.org/pair_charmm.html',
+    params: [
+      num('inner', 'Inner LJ switching cutoff', '8.0'),
+      num('outer', 'Outer LJ cutoff', '10.0'),
+      str('coul', 'Coulomb cutoff (optional)', '', 'empty = the outer LJ cutoff'),
+    ],
+    // docs.lammps.org/pair_charmm.html: "*lj/charmm/coul/long* args = inner outer (cutoff)"; "cutoff = global cutoff
+    // for Coulombic (optional, outer is Coulombic cutoff if only 2 args)"; "the inner cutoff distance must be less
+    // than the outer cutoff." Used with kspace_style ewald, pppm or msm.
+    build: v => [line('pair_style', 'lj/charmm/coul/long', v.inner, v.outer, v.coul)],
+  },
+  {
+    id: 'pair_style_tip4p',
+    command: 'pair_style',
+    label: 'pair_style lj/cut/tip4p/long — TIP4P water with long-range Coulomb',
+    section: 'interactions',
+    category: 'Pair styles',
+    doc: 'https://docs.lammps.org/pair_lj_cut_tip4p.html',
+    params: [
+      str('otype', 'O atom type', '1'),
+      str('htype', 'H atom type', '2'),
+      str('btype', 'O-H bond type', '1'),
+      str('atype', 'H-O-H angle type', '1'),
+      num('qdist', 'O to M-site distance', '0.1546'),
+      num('cutoff', 'LJ cutoff', '10.0'),
+      str('cutoff2', 'Coulomb cutoff (optional)', '', 'empty = the LJ cutoff'),
+    ],
+    // docs.lammps.org/pair_lj_cut_tip4p.html: "*lj/cut/tip4p/cut* args = otype htype btype atype qdist cutoff
+    // (cutoff2)" (lj/cut/tip4p/long takes the same arguments); "otype,htype = atom types (numeric or type label) for
+    // TIP4P O and H", "btype,atype = bond and angle types (numeric or type label) for TIP4P waters", "qdist = distance
+    // from O atom to massless charge (distance units)". Pair it with kspace_style pppm/tip4p.
+    build: v => [line('pair_style', 'lj/cut/tip4p/long', v.otype, v.htype, v.btype, v.atype, v.qdist, v.cutoff, v.cutoff2)],
   },
   {
     id: 'pair_style_hybrid',
@@ -2049,6 +2104,71 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
     // computed as 1/2 I omega^2, where I is the moment of inertia for a sphere and omega is the particle's angular
     // velocity." Needs atom_style sphere.
     build: v => [line('compute', v.id, v.group, 'erotate/sphere')],
+  },
+  {
+    id: 'compute_pe',
+    command: 'compute',
+    label: 'compute pe — total potential energy',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_pe.html',
+    params: [
+      str('id', 'Compute ID', 'myPE'),
+      str('keywords', 'Terms (optional)', '', 'pair bond angle dihedral improper kspace fix; empty = all of them'),
+    ],
+    // docs.lammps.org/compute_pe.html: "The specified group must be "all"." "If no extra keywords are listed, then the
+    // potential energy is the sum of pair, bond, angle, dihedral, improper, k-space (long-range), and fix energy (i.e.,
+    // it is as though all the keywords were listed). If any extra keywords are listed, then only those components are
+    // summed".
+    build: v => [line('compute', v.id, 'all', 'pe', v.keywords)],
+  },
+  {
+    id: 'compute_ke',
+    command: 'compute',
+    label: 'compute ke — translational kinetic energy of a group',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_ke.html',
+    params: [
+      str('id', 'Compute ID', 'myKE'),
+      str('group', 'Group', 'all'),
+    ],
+    // docs.lammps.org/compute_ke.html: "Define a computation that calculates the translational kinetic energy of a
+    // group of particles. The kinetic energy of each particle is computed as 1/2 m v^2".
+    build: v => [line('compute', v.id, v.group, 'ke')],
+  },
+  {
+    id: 'compute_temp_asphere',
+    command: 'compute',
+    label: 'compute temp/asphere — temperature of aspherical particles',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_asphere.html',
+    params: [
+      str('id', 'Compute ID', 'tempAsphere'),
+      str('group', 'Group', 'all'),
+      en('dof', 'Degrees of freedom', ['', 'all', 'rotate'], '', 'all = translational and rotational, rotate = rotational only'),
+    ],
+    // docs.lammps.org/compute_temp_asphere.html: "For 3d finite-size particles, each has six degrees of freedom (three
+    // translational, three rotational)." "a setting of *all* calculates a temperature that includes both translational
+    // and rotational degrees of freedom." "A setting of *rotate* calculates a temperature that includes only rotational
+    // degrees of freedom." Needs atom_style ellipsoid.
+    build: v => [v.dof ? line('compute', v.id, v.group, 'temp/asphere', 'dof', v.dof) : line('compute', v.id, v.group, 'temp/asphere')],
+  },
+  {
+    id: 'compute_erotate_asphere',
+    command: 'compute',
+    label: 'compute erotate/asphere — rotational energy of aspherical particles',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_erotate_asphere.html',
+    params: [
+      str('id', 'Compute ID', 'erotAsphere'),
+      str('group', 'Group', 'all'),
+    ],
+    // docs.lammps.org/compute_erotate_asphere.html: "All particles in the group must be of finite size." "They cannot
+    // be point particles."
+    build: v => [line('compute', v.id, v.group, 'erotate/asphere')],
   },
   {
     id: 'compute_msd_chunk',
@@ -3237,6 +3357,107 @@ export const CONTROL_COMMANDS: CommandDef[] = [
     build: v => [line('fix', v.id, v.group, 'bond/create', v.n, v.itype, v.jtype, v.rmin, v.btype,
       v.iparam && line('iparam', v.iparam), v.jparam && line('jparam', v.jparam),
       v.prob && line('prob', v.prob))],
+  },
+  {
+    id: 'fix_adapt',
+    command: 'fix',
+    label: 'fix adapt — change a force-field or atom parameter during a run',
+    section: 'control',
+    category: 'Forcing',
+    doc: 'https://docs.lammps.org/fix_adapt.html',
+    params: [
+      str('id', 'Fix ID', 'ramp'),
+      str('group', 'Group', 'all'),
+      num('n', 'Every N steps (0 = once, before the run)', '1'),
+      en('attribute', 'Attribute', ['pair', 'atom', 'bond', 'angle', 'dihedral', 'improper', 'kspace'], 'pair'),
+      str('args', 'Attribute args', 'lj/cut epsilon * * v_eps',
+        'pair: pstyle pparam I J v_name · atom: atomparam v_name · bond: bstyle bparam I v_name · kspace: v_name'),
+      str('keywords', 'Keywords (optional)', '', 'scale yes/no · reset yes/no · mass yes/no'),
+    ],
+    // docs.lammps.org/fix_adapt.html: "fix ID group-ID adapt N attribute args ... keyword value ..."; "N = adapt
+    // simulation settings every this many timesteps"; "If N is specified as 0, the specified attributes are only
+    // changed once, before the simulation begins."; "*pair* args = pstyle pparam I J v_name"; "*atom* args = atomparam
+    // v_name"; "*bond* args = bstyle bparam I v_name", "*angle* args = astyle aparam I v_name", and the same for
+    // *dihedral* and *improper*; "*scale* value = *no* or *yes*"; "*reset* value = *no* or *yes*". The kspace
+    // attribute takes one v_name: "The *kspace* keyword used the specified variable as a scale factor on the energy,
+    // forces, virial calculated by whatever k-space solver is defined by the kspace_style command."
+    build: v => [line('fix', v.id, v.group, 'adapt', v.n, v.attribute, v.args, v.keywords)],
+  },
+  {
+    id: 'fix_nve_asphere',
+    command: 'fix',
+    label: 'fix nve/asphere — NVE for aspherical particles',
+    section: 'control',
+    category: 'Integrators',
+    doc: 'https://docs.lammps.org/fix_nve_asphere.html',
+    params: [
+      str('id', 'Fix ID', 'nveAsphere'),
+      str('group', 'Group', 'all'),
+    ],
+    // docs.lammps.org/fix_nve_asphere.html: "Perform constant NVE integration to update position, velocity,
+    // orientation, and angular velocity for aspherical particles in the group each timestep." "All particles in the
+    // group must be finite-size." Needs atom_style ellipsoid.
+    build: v => [line('fix', v.id, v.group, 'nve/asphere')],
+  },
+  {
+    id: 'fix_wall_gran',
+    command: 'fix',
+    label: 'fix wall/gran — frictional wall for granular particles',
+    section: 'control',
+    category: 'Walls',
+    doc: 'https://docs.lammps.org/fix_wall_gran.html',
+    params: [
+      str('id', 'Fix ID', 'floor'),
+      str('group', 'Group', 'all'),
+      en('fstyle', 'Contact model', ['hooke', 'hooke/history', 'hertz/history', 'granular'], 'hooke/history'),
+      str('fparams', 'Contact parameters', '2000.0 NULL 50.0 NULL 0.5 0',
+        'hooke and hertz: Kn Kt gamma_n gamma_t xmu dampflag · granular: the pair_coeff model words'),
+      en('wallstyle', 'Wall', ['xplane', 'yplane', 'zplane', 'zcylinder'], 'zplane'),
+      str('wallargs', 'Wall position', '0.0 NULL', 'plane: lo hi (NULL = no wall) · zcylinder: radius'),
+      str('keywords', 'Keywords (optional)', '', 'wiggle dim amplitude period · shear dim vshear · contacts'),
+    ],
+    // docs.lammps.org/fix_wall_gran.html: "fix ID group-ID wall/gran fstyle fstyle_params wallstyle args keyword
+    // values ..."; "The equation for the force between the wall and particles touching it is the same as the
+    // corresponding equation on the pair_style gran/* and pair_style granular doc pages, in the limit of one of the two
+    // particles going to infinite radius and mass (flat wall)." "If a NULL is used for *Kt*, then a default value is
+    // used where *Kt* = 2/7 *Kn*" and "If a NULL is used for *gamma_t*, then a default value is used where *gamma_t* =
+    // 1/2 *gamma_n*." Needs atom_style sphere.
+    build: v => [line('fix', v.id, v.group, 'wall/gran', v.fstyle, v.fparams, v.wallstyle, v.wallargs, v.keywords)],
+  },
+  {
+    id: 'fix_freeze',
+    command: 'fix',
+    label: 'fix freeze — hold granular particles in place',
+    section: 'control',
+    category: 'Forcing',
+    doc: 'https://docs.lammps.org/fix_freeze.html',
+    params: [
+      str('id', 'Fix ID', 'frozen'),
+      str('group', 'Group', 'all'),
+    ],
+    // docs.lammps.org/fix_freeze.html: "Zero out the force and torque on a granular particle. This is useful for
+    // preventing certain particles from moving in a simulation." "There can only be a single freeze fix defined."
+    build: v => [line('fix', v.id, v.group, 'freeze')],
+  },
+  {
+    id: 'fix_rattle',
+    command: 'fix',
+    label: 'fix rattle — constrain bonds/angles, positions and velocities',
+    section: 'control',
+    category: 'Constraints',
+    doc: 'https://docs.lammps.org/fix_shake.html',
+    params: [
+      str('id', 'Fix ID', 'rattle'),
+      str('group', 'Group', 'water'),
+      num('tol', 'Tolerance', '1.0e-4'),
+      num('iter', 'Max iterations', '20'),
+      num('nprint', 'Print statistics every N steps (0 = never)', '0'),
+      str('args', 'Constraints + keywords', 'b 1 a 1', 'b N · a N · t N · m mass · mol ID · kbond K · store yes'),
+    ],
+    // docs.lammps.org/fix_shake.html: "fix ID group-ID style tol iter N constraint values ..." with "N = print SHAKE
+    // or RATTLE statistics every this many timesteps (0 = never)"; "*b* values = one or more bond types (may use type
+    // labels)".
+    build: v => [line('fix', v.id, v.group, 'rattle', v.tol, v.iter, v.nprint, v.args)],
   },
   {
     id: 'fix_any',

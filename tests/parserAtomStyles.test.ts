@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { atomStyleLayout, parseDataFile } from '../src/services/parser';
 import { atomStyleCols } from '../src/engine/output/data';
 import type { AtomStyle } from '../src/engine/types';
@@ -84,12 +85,14 @@ ${opts.masses ? `Masses\n\n${opts.masses}\n` : ''}
 ${atoms}
 `;
 
-// The real files are LAMMPS examples (GPL-2.0), so they are NOT in this
-// repo: point LAMMPS_REALDATA_DIR at a folder holding data.peptide,
-// data.micelle and data.body (from lammps/examples) to run these checks.
+// The real files are LAMMPS examples (GPL-2.0), kept unmodified in third_party/lammps/examples (see
+// third_party/lammps/README.md); LAMMPS_REALDATA_DIR can point at another folder holding data.peptide, data.micelle
+// and data.body instead.
+const EXAMPLES = join(__dirname, '..', 'third_party', 'lammps', 'examples');
+const EXAMPLE_DIR: Record<string, string> = { 'data.peptide': 'peptide', 'data.micelle': 'micelle', 'data.body': 'body' };
 const REALDATA_DIR = process.env.LAMMPS_REALDATA_DIR ?? '';
 const realFile = (name: string): string | null => {
-  const p = `${REALDATA_DIR}/${name}`;
+  const p = REALDATA_DIR ? join(REALDATA_DIR, name) : join(EXAMPLES, EXAMPLE_DIR[name] ?? '', name);
   return existsSync(p) ? readFileSync(p, 'utf8') : null;
 };
 const haveRealFiles = realFile('data.peptide') !== null;

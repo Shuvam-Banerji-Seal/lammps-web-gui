@@ -54,14 +54,24 @@ export const detectFormatFromContent = (content: string): FileFormat => {
     }
   }
 
-  // XYZ: first line is a number (atom count), third line "Sym X Y Z"
+  // XYZ: first line is a number (atom count), third line "Species X Y Z". The species is an element symbol, a longer
+  // name or type label ("OW", "HW1", "CA"), or, in a LAMMPS dump xyz written without dump_modify element, the atom's
+  // TYPE number (docs.lammps.org/dump.html: the xyz style writes "atom type" unless dump_modify element is used).
   const firstLine = lines[0].trim();
   if (/^\d+$/.test(firstLine) && lines.length >= 3) {
     const thirdLine = lines[2].trim();
-    if (/^[A-Za-z]{1,2}\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+/.test(thirdLine)) {
+    const num = String.raw`[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?`;
+    if (new RegExp(String.raw`^([A-Za-z][\w+\-]*|\d+)\s+${num}\s+${num}\s+${num}(\s|$)`).test(thirdLine)) {
       return 'xyz';
     }
   }
+
+  // LAMMPS dump yaml (one "---" document per snapshot with natoms and keywords) and dump cfg (extended CFG, AtomEye):
+  // read by the dump parser, which rewrites them as a text dump
+  if (lines[0].trim() === '---' && /^natoms:\s*\d+/m.test(content.slice(0, 4000)) && /^keywords:\s*\[/m.test(content.slice(0, 4000))) {
+    return 'lammpsdump';
+  }
+  if (/^Number of particles\s*=\s*\d+/.test(firstLine)) return 'lammpsdump';
 
   // LAMMPS dump: ITEM: blocks
   for (const line of lines.slice(0, 20)) {
@@ -76,4 +86,20 @@ export const detectFormatFromContent = (content: string): FileFormat => {
   }
 
   return 'lammps';
+};
+
+/** Extensions whose format is trusted from the name; any other extension (.txt, .atom, dump.melt, traj.1000) is sniffed. */
+export const KNOWN_STRUCTURE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'xyz', 'pdb', 'ent', 'cif', 'mmcif', 'lammpstrj', 'dump', 'data', 'lammps', 'lmp',
+]);
+
+/**
+ * Format for a file: trusted structure extensions keep their extension mapping; a generic (.txt) or unknown extension
+ * is sniffed from the content, so a plain-text XYZ file or a dump named dump.melt is not forced through the LAMMPS
+ * data-file parser.
+ */
+export const chooseUploadFormat = (filename: string, content: string): FileFormat => {
+  const ext = filename.toLowerCase().split('.').pop() ?? '';
+  if (ext !== '' && KNOWN_STRUCTURE_EXTENSIONS.has(ext)) return detectFileFormat(filename);
+  return detectFormatFromContent(content);
 };

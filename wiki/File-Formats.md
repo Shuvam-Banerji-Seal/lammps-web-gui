@@ -82,9 +82,19 @@ step). Handled per docs.lammps.org (dump.html, re-verified 2026-09-22):
   ```
 
 - **Columns** — arbitrary `ITEM: ATOMS` layouts; `element` resolves CPK colors
-  directly, otherwise type-as-atomic-number; `q`, `mol` and `vx vy vz`
-  honored (velocities feed the speed histogram).
+  directly, then a type label that is an element symbol, then a `mass` column
+  when the masses are in amu (a type number is never read as an atomic number;
+  such a type is drawn as X until you pick its element); `q`, `mol` and
+  `vx vy vz` honored (velocities feed the speed histogram).
 - **Bonds** — inferred on the first frame (dumps carry no topology).
+- **dump yaml** — one `---` … `...` document per snapshot, recognised by its
+  content under any file name (`.yaml`, `.yml`, `.txt` …). The `box` rows,
+  including the fourth row of tilt factors of a triclinic box, the `keywords`
+  and `data` lists and the `units` key are read as for a text dump.
+- **dump cfg** (extended CFG, the AtomEye format) — one snapshot per file:
+  the `H0` cell (times `A`), the mass and element of each atom and the scaled
+  coordinates. Without `dump_modify element` LAMMPS writes `C` for every atom;
+  the masses then tell the species apart.
 
 ## PDB (`.pdb`, `.ent`)
 

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
-import { parseDataFile } from '../src/services/parser';
+import { atomStyleLayout, parseDataFile } from '../src/services/parser';
+import { atomStyleCols } from '../src/engine/output/data';
+import type { AtomStyle } from '../src/engine/types';
 
 /**
  * Row formats transcribed from docs.lammps.org/read_data.html ("Atoms"
@@ -23,7 +25,8 @@ const STYLE_CASES = [
   { style: 'bond',       row: '1 7 2 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
   { style: 'bpm/sphere', row: '1 7 2 1.2 3.4 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
   { style: 'charge',     row: '1 2 -0.5 1.0 2.0 3.0', type: 2, molId: 1, charge: -0.5 },
-  { style: 'dielectric', row: '1 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3 4.0 1.0 0.5 2.0 0.1', type: 2, molId: 1, charge: 0.3 },
+  // native order (src/engine/output/data.ts, measured): a molecule-ID after the atom-ID, as examples/PACKAGES/dielectric
+  { style: 'dielectric', row: '1 7 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3 4.0 1.0 0.5 2.0 0.1', type: 2, molId: 7, charge: 0.3 },
   { style: 'dipole',     row: '1 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3', type: 2, molId: 1, charge: 0.3 },
   { style: 'dpd',        row: '1 2 0.75 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
   { style: 'edpd',       row: '1 2 300 1.5 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
@@ -37,7 +40,12 @@ const STYLE_CASES = [
   { style: 'rheo',       row: '1 2 1 1.05 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
   { style: 'sphere',     row: '1 2 1.2 3.4 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
   { style: 'spin',       row: '1 2 1.0 2.0 3.0 0.0 0.0 1.0 0.5', type: 2, molId: 1, charge: 0 },
-  { style: 'template',   row: '1 2 7 1 3 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
+  // native order (src/engine/output/data.ts, measured): atom-ID molecule-ID template-index template-atom atom-type x y z
+  { style: 'template',   row: '1 7 1 3 2 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
+  { style: 'sph',        row: '1 2 1.1 0.5 2.0 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
+  { style: 'smd',        row: '1 2 7 0.1 0.2 0.3 0.4 9.0 9.0 9.0 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
+  { style: 'rheo/thermal', row: '1 2 1 1.05 0.4 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
+  { style: 'oxdna',      row: '1 2 1.0 2.0 3.0', type: 2, molId: 1, charge: 0 },
   { style: 'tri',        row: '1 7 2 1 2.5 1.0 2.0 3.0', type: 2, molId: 7, charge: 0 },
   { style: 'hybrid',     row: '1 2 1.0 2.0 3.0 0.5 0.6', type: 2, molId: 1, charge: 0 },
 ];
@@ -57,11 +65,11 @@ const AUTO_CASES = [
 const SKIP_CASES = [
   'electron:   1 2 -1.0 0.5 2.0 1.0 2.0 3.0',
   'dipole:     1 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3',
-  'template:   1 2 7 1 3 1.0 2.0 3.0',
+  'template:   1 7 1 3 2 1.0 2.0 3.0',
   'bpm/sphere: 1 7 2 1.2 3.4 1.0 2.0 3.0',
   'line:       1 7 2 1 2.5 1.0 2.0 3.0',
   'tri:        1 7 2 1 2.5 1.0 2.0 3.0',
-  'dielectric: 1 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3 4.0 1.0 0.5 2.0 0.1',
+  'dielectric: 1 7 2 0.3 1.0 2.0 3.0 0.1 0.2 0.3 4.0 1.0 0.5 2.0 0.1',
   'sphere:     1 2 2.0 1.5 0.0 0.0 0.0',
   'peri:       1 2 0.9 8.0 1.0 2.0 3.0',
   'edpd:       1 2 300.5 1.5 1.0 2.0 3.0',
@@ -173,14 +181,50 @@ Atoms
     expect(result.atoms[1]).toMatchObject({ type: 2, molId: 1, x: 2.0 });
   });
 
-  it('skips rows of other documented styles instead of re-reading them (no hint)', () => {
+  it('skips rows of other documented styles, or reads them right, never at a wrong place (no hint)', () => {
+    // A row that none of full/molecular/charge/atomic fits is read only when every other style that fits it reads
+    // the same type and position from it; otherwise it is skipped.
     for (const line of SKIP_CASES) {
       const idx = line.indexOf(':');
       const name = line.slice(0, idx).trim();
       const row = line.slice(idx + 1).trim();
       const result = parseDataFile(dataFile(`Atoms\n\n${row}\n`));
-      expect(result.atoms, `${name} row must be skipped`).toHaveLength(0);
+      if (result.atoms.length === 0) continue;
+      const want = name === 'sphere' ? { x: 0, y: 0, z: 0 } : { x: 1, y: 2, z: 3 };
+      expect(result.atoms, `${name} row`).toHaveLength(1);
+      expect(result.atoms[0], `${name} row`).toMatchObject({ type: 2, ...want });
     }
+  });
+
+  it('reads hint-less rows of the less common styles when the styles that fit agree (electron, line)', () => {
+    // examples/PACKAGES/eff/CH4/data.ch4: "Atoms" with no style comment, rows "id type q spin eradius x y z"
+    const eff = parseDataFile(dataFile(`3 atom types
+
+Atoms
+
+1  1  6.0  0  0.0  0.0  0.0  0.0
+2  2  1.0  0  0.0  1.0  1.0  1.0
+3  3  0.0  1  1.0  1.0  1.0  1.0
+`));
+    expect(eff.atoms.map((a) => [a.type, a.x, a.y, a.z])).toEqual([[1, 0, 0, 0], [2, 1, 1, 1], [3, 1, 1, 1]]);
+    // examples/ASPHERE/line/data.line: atom_style line rows with image flags, "1 atom types"
+    const line = parseDataFile(dataFile(`1 atom types
+
+Atoms
+
+1 1 1 1 1 -21.9309 22.372 0 0 -1 0
+2 1 1 1 1 -22.3524 -21.8641 0 0 0 0
+`));
+    expect(line.atoms.map((a) => [a.type, a.x, a.y, a.z])).toEqual([[1, -21.9309, 22.372, 0], [1, -22.3524, -21.8641, 0]]);
+  });
+
+  it('a style comment with a trailing colon still names the style (examples/PACKAGES/dielectric)', () => {
+    const r = parseDataFile(dataFile(`Atoms # dielectric: id mol type q x y z normx normy normz area_per_patch ed em epsilon mean_curvature
+
+1 1 1 -1 50 52.6287 45.7467 0 0.525731 -0.850651 0.489345 45 57.5 57.5 0.2
+`));
+    expect(r.atoms).toHaveLength(1);
+    expect(r.atoms[0]).toMatchObject({ id: 1, molId: 1, type: 1, charge: -1, x: 50, y: 52.6287, z: 45.7467 });
   });
 });
 
@@ -448,4 +492,26 @@ describe('the bundled C60 example (public/c60.data)', () => {
     expect(m.atoms.every((a) => a.type === 6)).toBe(true);
     expect(m.atomTypes[6].element).toBe('X');
   });
+});
+
+describe('the viewer reads the Atoms columns where the notebook engine does', () => {
+  // The engine's read_data column table (src/engine/output/data.ts) is checked against native LAMMPS; the viewer's
+  // parser keeps its own table so the parser chunk stays free of engine code. Both must name the same columns.
+  const ENGINE_STYLE: Record<string, AtomStyle> = { template: 'template:mol', tdpd: 'tdpd:2', body: 'body nparticle 1 4' as AtomStyle };
+  const styles = ['amoeba', 'angle', 'apip', 'atomic', 'body', 'bond', 'bpm/sphere', 'charge', 'dielectric', 'dipole', 'dpd',
+    'edpd', 'electron', 'ellipsoid', 'full', 'line', 'mdpd', 'molecular', 'oxdna', 'peri', 'rheo', 'rheo/thermal', 'smd',
+    'sph', 'sphere', 'spin', 'tdpd', 'template', 'tri'] as const;
+  for (const style of styles) {
+    it(style, () => {
+      const cols = atomStyleCols(ENGINE_STYLE[style] ?? (style as AtomStyle));
+      const layout = atomStyleLayout(style);
+      expect(cols[layout.type], 'type column').toBe('type');
+      expect(cols[layout.x], 'x column').toBe('x');
+      expect(cols[layout.x + 1]).toBe('y');
+      expect(cols[layout.x + 2]).toBe('z');
+      expect(layout.mol === null ? cols.indexOf('mol') : cols[layout.mol], 'molecule column').toBe(layout.mol === null ? -1 : 'mol');
+      expect(layout.q === null ? cols.indexOf('q') : cols[layout.q], 'charge column').toBe(layout.q === null ? -1 : 'q');
+      if (!layout.openEnded) expect(cols.length, 'column count').toBe(layout.x + 3 + (layout.trailing ?? 0));
+    });
+  }
 });

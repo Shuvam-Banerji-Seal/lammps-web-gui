@@ -1,8 +1,10 @@
 import { Atom, MoleculeData, AtomTypeInfo, BoxBounds, TrajectoryFrame } from '../types';
 import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
 import { inferBonds } from './bondInference';
+import { generalTriclinic, type GeneralTriclinic } from './generalTriclinic';
 import { atomicNumberByType } from './elementTypes';
-import { resolveElementFromMass } from './parser';
+import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './parser';
+import { cfgToDumpText, isCfgDump, isYamlDump, yamlDumpToText } from './dumpFormats';
 
 /**
  * Parser for native LAMMPS dump trajectories (dump custom / dump atom text
@@ -39,6 +41,14 @@ import { resolveElementFromMass } from './parser';
  *    (dump_modify types labels) or a `mass` column (nearest element within
  *    0.5 u, the .data parser's rule). With an `element` column the atom's
  *    type is that element's atomic number (one type per element, as before).
+ *    A mass column names no element in lj, si, cgs, micro or nano units (an
+ *    ITEM: UNITS block, dump_modify units yes), or, when the dump does not
+ *    say, when its masses look like lj reduced units (all at most 3.5 and
+ *    each a whole number of quarters, such as 1, 0.5 or 2): lj mass 1 is
+ *    not hydrogen.
+ *  - General triclinic boxes (dump_modify triclinic/general yes, "ITEM: BOX
+ *    BOUNDS abc origin") are rotated into the restricted box, as LAMMPS does
+ *    internally (src/services/generalTriclinic.ts).
  *    Otherwise the atom keeps its LAMMPS type and the type's element is
  *    unknown ('X'): a type NUMBER is never read as an atomic number (types
  *    are numbered in the input's own order, so type 2 is as likely H as He;
@@ -48,9 +58,14 @@ import { resolveElementFromMass } from './parser';
  *    of first appearance; the label names the type.
  *  - q / mol columns honored when present; arbitrary extra columns ignored.
  *
+ *  - dump yaml and dump cfg (extended CFG) files are rewritten as this text
+ *    format first (src/services/dumpFormats.ts).
+ *
  * Multi-frame: every block becomes a TrajectoryFrame; the FIRST frame
- * defines atoms/box/type metadata (topology assumed stable), min/max/center
- * span ALL frames so camera framing never jumps during playback.
+ * defines atoms/box (topology assumed stable), min/max/center span ALL frames
+ * so camera framing never jumps during playback. The type table covers the
+ * types of EVERY frame: a type that first appears later (fix deposit, fix
+ * pour, a dump of a dynamic group) still gets its element, label and colour.
  */
 
 const isInt = (s: string) => /^-?\d+$/.test(s);
@@ -264,14 +279,21 @@ const rowToAtom = (
 
 export const parseDumpFile = (data: string): MoleculeData => {
   if (!data.trim()) throw new Error('Invalid LAMMPS dump: file is empty');
+  // dump yaml and dump cfg are read as the text dump they hold (dumpFormats.ts)
+  if (isYamlDump(data)) data = yamlDumpToText(data);
+  else if (isCfgDump(data)) data = cfgToDumpText(data);
 
   const lines = data.split('\n');
   const frames: ParsedFrame[] = [];
   const types = newTypeTable();
 
+  let units: string | undefined;
+
   let i = 0;
   while (i < lines.length) {
     const line = lines[i].trim();
+    // dump_modify units yes: "ITEM: UNITS" and the units style on the next line (before the first ITEM: TIMESTEP)
+    if (line.startsWith('ITEM: UNITS')) { units = lines[i + 1]?.trim().split(/\s+/)[0]; i += 2; continue; }
     if (!line.startsWith('ITEM: TIMESTEP')) { i++; continue; }
 
     // TIMESTEP
@@ -294,7 +316,18 @@ export const parseDumpFile = (data: string): MoleculeData => {
     while (i < lines.length && !lines[i].trim().startsWith('ITEM:')) i++;
     if (i >= lines.length) break;
     let frameBox: BoxBounds | undefined;
-    if (lines[i].trim().startsWith('ITEM: BOX BOUNDS')) {
+    let frameGeneral: GeneralTriclinic | null = null;
+    if (lines[i].trim().startsWith('ITEM: BOX BOUNDS abc origin')) {
+      // dump_modify triclinic/general yes (dump.html): "ITEM: BOX BOUNDS abc origin" then "ax ay az originx",
+      // "bx by bz originy", "cx cy cz originz"; positions and velocities are in the same general frame
+      i++;
+      const rows = [0, 1, 2].map(() => (lines[i++]?.trim().split(/\s+/).map(Number) ?? []));
+      if (rows.every((r) => r.length >= 4 && r.slice(0, 4).every(Number.isFinite))) {
+        const [a, b, c] = rows;
+        frameGeneral = generalTriclinic([a[0], a[1], a[2]], [b[0], b[1], b[2]], [c[0], c[1], c[2]], [a[3], b[3], c[3]]);
+        if (frameGeneral) frameBox = frameGeneral.box;
+      }
+    } else if (lines[i].trim().startsWith('ITEM: BOX BOUNDS')) {
       const hasTilt = /\bxy\b/.test(lines[i]);
       i++;
       const readBound = (): [number, number, number] | null => {
@@ -348,6 +381,15 @@ export const parseDumpFile = (data: string): MoleculeData => {
       i++;
     }
 
+    if (frameGeneral && (col.has('x') || col.has('xu'))) {
+      // (scaled columns were already mapped through the restricted box) into the restricted box the viewer draws: a rotation about the origin, so the structure is unchanged
+      const g = frameGeneral;
+      for (const a of atoms) {
+        [a.x, a.y, a.z] = g.point(a.x, a.y, a.z);
+        if (a.vx !== undefined && a.vy !== undefined && a.vz !== undefined) [a.vx, a.vy, a.vz] = g.vector(a.vx, a.vy, a.vz);
+      }
+    }
+
     if (atoms.length < numAtoms) {
       if (frames.length === 0) {
         throw new Error(
@@ -364,16 +406,20 @@ export const parseDumpFile = (data: string): MoleculeData => {
   if (!first) throw new Error('Invalid LAMMPS dump: no ITEM: TIMESTEP frames found');
   if (!first.box) throw new Error('Invalid LAMMPS dump: first frame lacks ITEM: BOX BOUNDS');
 
-  // --- Type metadata from the reference frame ---
+  // --- Type metadata, over every frame ---
   // The element of a type: the element column or an element type label, else the mass column (nearest element
-  // within 0.5 u), else unknown ('X'). The type number itself says nothing about the element.
+  // within 0.5 u, only when masses are amu), else unknown ('X'). The type number itself says nothing about the element.
+  // Counts are those of the first frame (0 for a type that appears later).
   const atomTypes: Record<number, AtomTypeInfo> = {};
   const counts = new Map<number, number>();
   for (const a of first.atoms) counts.set(a.type, (counts.get(a.type) ?? 0) + 1);
-  for (const type of [...counts.keys()].sort((a, b) => a - b)) {
+  const allTypes = new Set<number>(counts.keys());
+  for (let f = 1; f < frames.length; f++) for (const a of frames[f].atoms) allTypes.add(a.type);
+  const massIsAmu = massesAreAmu(units) ?? !looksReducedMasses([...types.masses.values()]);
+  for (const type of [...allTypes].sort((a, b) => a - b)) {
     const fileMass = types.masses.get(type);
     let element = types.elements.get(type);
-    if (!element && fileMass !== undefined && fileMass > 0) {
+    if (!element && fileMass !== undefined && fileMass > 0 && massIsAmu) {
       const byMass = resolveElementFromMass(fileMass).symbol;
       if (byMass !== 'X') element = byMass;
     }
@@ -384,7 +430,7 @@ export const parseDumpFile = (data: string): MoleculeData => {
       mass: fileMass ?? elem?.mass ?? 0,
       element: elem?.symbol ?? 'X',
       label: elem ? `${elem.name} (${elem.symbol})` : name,
-      count: counts.get(type)!,
+      count: counts.get(type) ?? 0,
     };
   }
 

@@ -70,19 +70,15 @@ export default defineConfig({
       output: {
         chunkFileNames: pageChunkName,
         // Split the heavy 3D stack so app code updates don't bust the three.js cache.
-        // Function form required by Vite 8 / Rolldown. Order matters:
-        // @react-three must match before generic react.
-        manualChunks(id: string) {
-          if (id.includes('node_modules/@react-three')) return 'r3f';
-          if (id.includes('node_modules/three')) return 'three';
-          if (
-            id.includes('node_modules/react-dom') ||
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/scheduler')
-          ) {
-            return 'react';
-          }
-          return undefined;
+        // Each group pulls in the modules it imports, so the shared ones are claimed by priority:
+        // React first (the app needs it everywhere), then three.js, then @react-three, which
+        // would otherwise take React and three.js into its own chunk.
+        codeSplitting: {
+          groups: [
+            { name: 'react', priority: 30, test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'three', priority: 20, test: /node_modules[\\/]three[\\/]/ },
+            { name: 'r3f', priority: 10, test: /node_modules[\\/]@react-three[\\/]/ },
+          ],
         },
       },
     },

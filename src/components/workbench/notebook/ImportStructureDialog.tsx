@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { getThemeTokens, type Theme } from '../../../theme';
-import { detectFileFormat, detectFormatFromContent, parseFile } from '../../../services/fileParser';
+import { parseFile } from '../../../services/fileParser';
+import { chooseUploadFormat, detectFormatFromContent } from '../../../services/fileFormat';
 import type { FileFormat, MoleculeData } from '../../../types';
 import {
   StructureConvertError,
@@ -28,8 +29,9 @@ export interface ImportStructureDialogProps {
 /** The parser format of a picked file: by its name, then by its content for generic extensions. */
 export const formatOfSource = (source: ImportSource): FileFormat => {
   const ext = source.name.toLowerCase().split('.').pop() ?? '';
-  if (ext === 'txt' || ext === 'dump' || ext === 'lammpstrj') return detectFormatFromContent(source.text);
-  return detectFileFormat(source.name);
+  if (ext === 'dump' || ext === 'lammpstrj') return detectFormatFromContent(source.text);
+  // a generic or unknown extension (.txt, .atom, dump.melt) is sniffed, as the Structure Viewer does
+  return chooseUploadFormat(source.name, source.text);
 };
 
 interface Prepared {

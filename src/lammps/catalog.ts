@@ -885,6 +885,95 @@ export const SYSTEM_COMMANDS: CommandDef[] = [
     ],
     build: v => [line('velocity', v.group, 'zero', v.what, v.extra)],
   },
+  {
+    id: 'region_cone',
+    command: 'region',
+    label: 'region — cone (frustum)',
+    section: 'system',
+    category: 'Regions',
+    doc: 'https://docs.lammps.org/region.html',
+    params: [
+      str('id', 'Region ID', 'funnel'),
+      en('axis', 'Axis', ['x', 'y', 'z'], 'z'),
+      num('c1', 'Center coord 1', '5'),
+      num('c2', 'Center coord 2', '5'),
+      num('radlo', 'Radius at lower end', '1'),
+      num('radhi', 'Radius at upper end', '4'),
+      num('lo', 'Lower bound', '0'),
+      num('hi', 'Upper bound', '10'),
+      en('side', 'Side', ['in', 'out'], 'in'),
+      en('units', 'units kw', ['box', 'lattice', ''], ''),
+    ],
+    // docs.lammps.org/region.html: "cone args = dim c1 c2 radlo radhi lo hi";
+    // "dim = x or y or z = axis of cone"; "radlo,radhi = cone radii at lo and
+    // hi end (distance units)"; "lo,hi = bounds of cone in dim (distance units)".
+    build: v => [
+      line(
+        'region', v.id, 'cone', v.axis, v.c1, v.c2, v.radlo, v.radhi, v.lo, v.hi,
+        v.side === 'out' ? 'side out' : '',
+        v.units && line('units', v.units)
+      ),
+    ],
+  },
+  {
+    id: 'region_plane',
+    command: 'region',
+    label: 'region — plane (half space)',
+    section: 'system',
+    category: 'Regions',
+    doc: 'https://docs.lammps.org/region.html',
+    params: [
+      str('id', 'Region ID', 'floor'),
+      num('px', 'Point x', '0.0'), num('py', 'Point y', '0.0'), num('pz', 'Point z', '0.0'),
+      num('nx', 'Normal x', '0.0'), num('ny', 'Normal y', '0.0'), num('nz', 'Normal z', '1.0'),
+      en('side', 'Side', ['in', 'out'], 'in'),
+      en('units', 'units kw', ['box', 'lattice', ''], ''),
+    ],
+    // docs.lammps.org/region.html: "plane args = px py pz nx ny nz"; "px,py,pz
+    // = point on the plane (distance units)"; "nx,ny,nz = direction normal to
+    // plane (distance units)". The "in" side is the side the normal points to.
+    build: v => [
+      line(
+        'region', v.id, 'plane', v.px, v.py, v.pz, v.nx, v.ny, v.nz,
+        v.side === 'out' ? 'side out' : '',
+        v.units && line('units', v.units)
+      ),
+    ],
+  },
+  {
+    id: 'region_union',
+    command: 'region',
+    label: 'region — union of regions',
+    section: 'system',
+    category: 'Regions',
+    doc: 'https://docs.lammps.org/region.html',
+    params: [
+      str('id', 'Region ID', 'both'),
+      num('n', 'Number of regions N', '2'),
+      str('regions', 'Region IDs', 'r1 r2', 'reg-ID1 reg-ID2 …'),
+    ],
+    // docs.lammps.org/region.html: "union args = N reg-ID1 reg-ID2 ..."; "N =
+    // # of regions to follow, must be 2 or greater"; "reg-ID1,reg-ID2, ... =
+    // IDs of regions to join together".
+    build: v => [line('region', v.id, 'union', v.n, v.regions)],
+  },
+  {
+    id: 'region_intersect',
+    command: 'region',
+    label: 'region — intersection of regions',
+    section: 'system',
+    category: 'Regions',
+    doc: 'https://docs.lammps.org/region.html',
+    params: [
+      str('id', 'Region ID', 'overlap'),
+      num('n', 'Number of regions N', '2'),
+      str('regions', 'Region IDs', 'r1 r2', 'reg-ID1 reg-ID2 …'),
+    ],
+    // docs.lammps.org/region.html: "intersect args = N reg-ID1 reg-ID2 ...";
+    // "N = # of regions to follow, must be 2 or greater"; "reg-ID1,reg-ID2,
+    // ... = IDs of regions to intersect".
+    build: v => [line('region', v.id, 'intersect', v.n, v.regions)],
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -1169,12 +1258,17 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
     params: [
       str('id', 'Dump ID', 'traj'),
       str('group', 'Group', 'all'),
-      en('style', 'Style', ['custom', 'xyz', 'cfg', 'local'], 'custom'),
+      en('style', 'Style', ['custom', 'yaml', 'xyz', 'cfg', 'local'], 'custom'),
       num('n', 'Every N steps', '1000'),
       str('file', 'File pattern', 'traj.dump.*'),
-      str('fields', 'Fields', 'id type x y z vx vy vz'),
+      str('fields', 'Fields', 'id type x y z vx vy vz', 'not used by xyz; cfg needs mass type xs ys zs first'),
     ],
-    build: v => [line('dump', v.id, v.group, v.style, v.n, v.file, v.fields)],
+    // docs.lammps.org/dump.html: "dump ID group-ID style N file attribute1 attribute2 ..."; "attributes = list of
+    // attributes for a particular style" (custom, yaml, cfg and local take them, xyz takes none: LAMMPS stops with
+    // "Illegal dump xyz command" when an xyz dump is given attributes).
+    build: v => [v.style === 'xyz'
+      ? line('dump', v.id, v.group, v.style, v.n, v.file)
+      : line('dump', v.id, v.group, v.style, v.n, v.file, v.fields)],
   },
   {
     id: 'dump_modify',
@@ -1725,6 +1819,290 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
     // docs.lammps.org/compute_vacf.html: "compute ID group-ID vacf" — no
     // further arguments (sample it with fix ave/time).
     build: v => [line('compute', v.id, v.group, 'vacf')],
+  },
+  {
+    id: 'dump_atom',
+    command: 'dump',
+    label: 'dump atom — native LAMMPS trajectory',
+    section: 'output',
+    category: 'Trajectories',
+    doc: 'https://docs.lammps.org/dump.html',
+    params: [
+      str('id', 'Dump ID', 'atomtraj'),
+      str('group', 'Group', 'all'),
+      num('n', 'Every N steps', '1000'),
+      str('file', 'File', 'dump.lammpstrj'),
+    ],
+    // docs.lammps.org/dump.html: "dump ID group-ID style N file attribute1
+    // attribute2 ..."; style atom takes no attributes ("atom args = none") and
+    // writes "id type xs ys zs" (scaled coordinates) per atom.
+    build: v => [line('dump', v.id, v.group, 'atom', v.n, v.file)],
+  },
+  {
+    id: 'compute_temp_partial',
+    command: 'compute',
+    label: 'compute temp/partial — temperature from chosen axes',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_partial.html',
+    params: [
+      str('id', 'Compute ID', 'tempYZ'),
+      str('group', 'Group', 'all'),
+      en('xflag', 'Include x', ['0', '1'], '0'),
+      en('yflag', 'Include y', ['0', '1'], '1'),
+      en('zflag', 'Include z', ['0', '1'], '1'),
+    ],
+    // docs.lammps.org/compute_temp_partial.html: "compute ID group-ID
+    // temp/partial xflag yflag zflag"; "xflag,yflag,zflag = 0/1 for whether to
+    // exclude/include this dimension".
+    build: v => [line('compute', v.id, v.group, 'temp/partial', v.xflag, v.yflag, v.zflag)],
+  },
+  {
+    id: 'compute_temp_com',
+    command: 'compute',
+    label: 'compute temp/com — temperature without COM motion',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_com.html',
+    params: [str('id', 'Compute ID', 'tempCOM'), str('group', 'Group', 'all')],
+    // docs.lammps.org/compute_temp_com.html: "compute ID group-ID temp/com".
+    build: v => [line('compute', v.id, v.group, 'temp/com')],
+  },
+  {
+    id: 'compute_temp_region',
+    command: 'compute',
+    label: 'compute temp/region — temperature inside a region',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_region.html',
+    params: [
+      str('id', 'Compute ID', 'tempSlab'),
+      str('group', 'Group', 'all'),
+      str('region', 'Region ID', 'slab'),
+    ],
+    // docs.lammps.org/compute_temp_region.html: "compute ID group-ID
+    // temp/region region-ID"; "region-ID = ID of region to use for choosing
+    // atoms".
+    build: v => [line('compute', v.id, v.group, 'temp/region', v.region)],
+  },
+  {
+    id: 'compute_pressure',
+    command: 'compute',
+    label: 'compute pressure — pressure with a chosen temperature',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_pressure.html',
+    params: [
+      str('id', 'Compute ID', 'myPress'),
+      str('group', 'Group (must be all)', 'all'),
+      str('temp', 'Temperature compute ID', 'thermo_temp', 'temp-ID or NULL'),
+      str('keywords', 'Keywords', '', 'e.g. ke pair bond · virial'),
+    ],
+    // docs.lammps.org/compute_pressure.html: "compute ID group-ID pressure
+    // temp-ID keyword ..."; "temp-ID = user-assigned ID of temperature
+    // compute or NULL"; "keyword = ke or pair or bond or angle or dihedral or
+    // improper or kspace or fix or virial or pair/hybrid".
+    build: v => [line('compute', v.id, v.group, 'pressure', v.temp, v.keywords)],
+  },
+  {
+    id: 'compute_displace_atom',
+    command: 'compute',
+    label: 'compute displace/atom — per-atom displacement',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_displace_atom.html',
+    params: [
+      str('id', 'Compute ID', 'disp'),
+      str('group', 'Group', 'all'),
+      str('keywords', 'Keywords', '', 'e.g. refresh v_name'),
+    ],
+    // docs.lammps.org/compute_displace_atom.html: "compute ID group-ID
+    // displace/atom keyword value ..."; "keyword = refresh". Each atom gets
+    // dx dy dz and the total displacement from where it was when defined.
+    build: v => [line('compute', v.id, v.group, 'displace/atom', v.keywords)],
+  },
+  {
+    id: 'compute_cluster_atom',
+    command: 'compute',
+    label: 'compute cluster/atom — cluster ID per atom',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_cluster_atom.html',
+    params: [
+      str('id', 'Compute ID', 'clusters'),
+      str('group', 'Group', 'all'),
+      num('cutoff', 'Cutoff', '1.5', 'atoms closer than this are in one cluster; not beyond the force cutoff'),
+    ],
+    // docs.lammps.org/compute_cluster_atom.html: "compute ID group-ID
+    // cluster/atom cutoff"; "cutoff = distance within which to label atoms as
+    // part of same cluster (distance units)".
+    build: v => [line('compute', v.id, v.group, 'cluster/atom', v.cutoff)],
+  },
+  {
+    id: 'compute_property_atom',
+    command: 'compute',
+    label: 'compute property/atom — per-atom attributes',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_property_atom.html',
+    params: [
+      str('id', 'Compute ID', 'props'),
+      str('group', 'Group', 'all'),
+      str('inputs', 'Attributes', 'id type mass', 'e.g. mol q xu yu zu ix iy iz radius'),
+    ],
+    // docs.lammps.org/compute_property_atom.html: "compute ID group-ID
+    // property/atom input1 input2 ..."; possible inputs include id, mol, proc,
+    // type, mass, x, y, z, xs, xu, ix, vx, fx, q, mu, radius, omegax, ...
+    build: v => [line('compute', v.id, v.group, 'property/atom', v.inputs)],
+  },
+  {
+    id: 'compute_chunk_atom',
+    command: 'compute',
+    label: 'compute chunk/atom — layers, molecules or types as chunks',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_chunk_atom.html',
+    params: [
+      str('id', 'Compute ID', 'layers'),
+      str('group', 'Group', 'all'),
+      en('style', 'Chunk style', ['bin/1d', 'molecule', 'type'], 'bin/1d'),
+      en('dim', 'Layer axis (bin/1d)', ['x', 'y', 'z'], 'z'),
+      str('origin', 'Origin (bin/1d)', 'lower', 'lower · center · upper · a coordinate'),
+      num('delta', 'Layer thickness (bin/1d)', '0.05'),
+      en('units', 'units kw (bin/1d)', ['', 'box', 'lattice', 'reduced'], 'reduced', 'reduced: fractions of the box; blank: lattice (the default)'),
+      str('keywords', 'Other keywords', '', 'e.g. nchunk once · ids once · compress yes'),
+    ],
+    // docs.lammps.org/compute_chunk_atom.html: "compute ID group-ID chunk/atom
+    // style args keyword values ..."; "bin/1d args = dim origin delta"; "dim
+    // = x or y or z"; "origin = lower or center or upper or coordinate value";
+    // "molecule args = none"; "type args = none"; "units value = box or
+    // lattice or reduced". Other bin styles (bin/2d, bin/3d, bin/sphere,
+    // bin/cylinder) and the c_ID / f_ID / v_name styles go through compute (any style).
+    build: v => {
+      const bin = v.style === 'bin/1d';
+      return [line('compute', v.id, v.group, 'chunk/atom', v.style,
+        bin ? line(v.dim, v.origin, v.delta) : '',
+        bin && v.units ? line('units', v.units) : '',
+        v.keywords)];
+    },
+  },
+  {
+    id: 'compute_bond_local',
+    command: 'compute',
+    label: 'compute bond/local — length, energy and force of each bond',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_bond_local.html',
+    params: [
+      str('id', 'Compute ID', 'bondInfo'),
+      str('group', 'Group', 'all'),
+      str('values', 'Values', 'dist engpot force', 'dist dx dy dz engpot force fx fy fz engvib engrot engtrans omega velvib v_name'),
+    ],
+    // docs.lammps.org/compute_bond_local.html: "compute ID group-ID bond/local value1 value2 ... keyword args ...";
+    // "The value *dist* is the current length of the bond."; "The value *engpot* is the potential energy for the bond".
+    // Output with dump local (c_bondInfo[1] ...) or compute reduce.
+    build: v => [line('compute', v.id, v.group, 'bond/local', v.values)],
+  },
+  {
+    id: 'compute_pair_local',
+    command: 'compute',
+    label: 'compute pair/local — distance, energy and force of each pair',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_pair_local.html',
+    params: [
+      str('id', 'Compute ID', 'pairInfo'),
+      str('group', 'Group', 'all'),
+      str('values', 'Values', 'dist eng force', 'dist dx dy dz eng force fx fy fz p1 ... pN; then cutoff type|radius'),
+    ],
+    // docs.lammps.org/compute_pair_local.html: "compute ID group-ID pair/local value1 value2 ... keyword args ...";
+    // "The value *eng* is the interaction energy for the pair of atoms."; cutoff: "For the default setting of *type*,
+    // the pairwise cutoff defined by the pair_style command for the types of the two atoms is used."
+    build: v => [line('compute', v.id, v.group, 'pair/local', v.values)],
+  },
+  {
+    id: 'compute_temp_sphere',
+    command: 'compute',
+    label: 'compute temp/sphere — temperature of finite-size spheres',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_sphere.html',
+    params: [
+      str('id', 'Compute ID', 'tempSphere'),
+      str('group', 'Group', 'all'),
+      en('dof', 'Degrees of freedom', ['', 'all', 'rotate'], '', 'all = translational and rotational, rotate = rotational only'),
+    ],
+    // docs.lammps.org/compute_temp_sphere.html: "compute ID group-ID temp/sphere keyword value ..."; "*dof* value =
+    // *all* or *rotate*"; "For 3d spherical particles, each has six degrees of freedom (three translational, three
+    // rotational)." Needs atom_style sphere (the angular velocity omega).
+    build: v => [v.dof ? line('compute', v.id, v.group, 'temp/sphere', 'dof', v.dof) : line('compute', v.id, v.group, 'temp/sphere')],
+  },
+  {
+    id: 'compute_erotate_sphere',
+    command: 'compute',
+    label: 'compute erotate/sphere — rotational energy of spheres',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_erotate_sphere.html',
+    params: [str('id', 'Compute ID', 'erot'), str('group', 'Group', 'all')],
+    // docs.lammps.org/compute_erotate_sphere.html: "compute ID group-ID erotate/sphere"; "The rotational energy is
+    // computed as 1/2 I omega^2, where I is the moment of inertia for a sphere and omega is the particle's angular
+    // velocity." Needs atom_style sphere.
+    build: v => [line('compute', v.id, v.group, 'erotate/sphere')],
+  },
+  {
+    id: 'compute_msd_chunk',
+    command: 'compute',
+    label: 'compute msd/chunk — MSD of each chunk (e.g. molecule)',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_msd_chunk.html',
+    params: [
+      str('id', 'Compute ID', 'msdMol'),
+      str('group', 'Group', 'all'),
+      str('chunk', 'Chunk compute ID', 'molChunk', 'a compute chunk/atom, e.g. molecule'),
+    ],
+    // docs.lammps.org/compute_msd_chunk.html: "compute ID group-ID msd/chunk
+    // chunkID"; "chunkID = ID of compute chunk/atom command".
+    build: v => [line('compute', v.id, v.group, 'msd/chunk', v.chunk)],
+  },
+  {
+    id: 'fix_ave_atom',
+    command: 'fix',
+    label: 'fix ave/atom — time-average per-atom values',
+    section: 'output',
+    category: 'Averaging',
+    doc: 'https://docs.lammps.org/fix_ave_atom.html',
+    params: [
+      str('id', 'Fix ID', 'aveVel'),
+      str('group', 'Group', 'all'),
+      num('nevery', 'Nevery', '10'),
+      num('nrepeat', 'Nrepeat', '10'),
+      num('nfreq', 'Nfreq', '100'),
+      str('values', 'Per-atom inputs', 'vx vy vz', 'x vx fx · c_ID · c_ID[N] · f_ID · v_name'),
+    ],
+    // docs.lammps.org/fix_ave_atom.html: "fix ID group-ID ave/atom Nevery
+    // Nrepeat Nfreq value1 value2 ..."; "value = x, y, z, vx, vy, vz, fx, fy,
+    // fz, c_ID, c_ID[i], f_ID, f_ID[i], v_name".
+    build: v => [line('fix', v.id, v.group, 'ave/atom', v.nevery, v.nrepeat, v.nfreq, v.values)],
+  },
+  {
+    id: 'fix_store_state',
+    command: 'fix',
+    label: 'fix store/state — keep per-atom values from a step',
+    section: 'output',
+    category: 'Averaging',
+    doc: 'https://docs.lammps.org/fix_store_state.html',
+    params: [
+      str('id', 'Fix ID', 'start'),
+      str('group', 'Group', 'all'),
+      num('n', 'Store every N steps (0 = once)', '0'),
+      str('values', 'Inputs and keywords', 'xu yu zu', 'xu vx q · c_ID · v_name · com yes'),
+    ],
+    // docs.lammps.org/fix_store_state.html: "fix ID group-ID store/state N
+    // input1 input2 ... keyword value ..."; "N = 0 = store values only once";
+    // "keyword = com".
+    build: v => [line('fix', v.id, v.group, 'store/state', v.n, v.values)],
   },
 ];
 
@@ -3065,6 +3443,176 @@ export const CONTROL_COMMANDS: CommandDef[] = [
       str('args', 'Arguments', 'myplugin.so', 'library path / plugin class …'),
     ],
     build: v => [line('plugin', v.action, v.args)],
+  },
+  {
+    id: 'fix_nve_limit',
+    command: 'fix',
+    label: 'fix nve/limit — NVE with a cap on each step',
+    section: 'control',
+    category: 'Integrators',
+    doc: 'https://docs.lammps.org/fix_nve_limit.html',
+    params: [
+      str('id', 'Fix ID', 'limited'),
+      str('group', 'Group', 'all'),
+      num('xmax', 'Max move per step', '0.1', 'distance units; useful to relax overlapping atoms'),
+    ],
+    // docs.lammps.org/fix_nve_limit.html: "fix ID group-ID nve/limit xmax";
+    // "xmax = maximum distance an atom can move in one timestep (distance
+    // units)".
+    build: v => [line('fix', v.id, v.group, 'nve/limit', v.xmax)],
+  },
+  {
+    id: 'fix_nve_sphere',
+    command: 'fix',
+    label: 'fix nve/sphere — NVE for finite-size spheres',
+    section: 'control',
+    category: 'Integrators',
+    doc: 'https://docs.lammps.org/fix_nve_sphere.html',
+    params: [
+      str('id', 'Fix ID', 'integrate'),
+      str('group', 'Group', 'all'),
+      str('keywords', 'Keywords', '', 'e.g. update dipole · disc'),
+    ],
+    // docs.lammps.org/fix_nve_sphere.html: "fix ID group-ID nve/sphere"
+    // with optional keywords "update" (dipole or dipole/dlm) and "disc". It
+    // needs an atom style with radius, omega and torque, such as sphere.
+    build: v => [line('fix', v.id, v.group, 'nve/sphere', v.keywords)],
+  },
+  {
+    id: 'fix_nvt_sllod',
+    command: 'fix',
+    label: 'fix nvt/sllod — thermostat for sheared flow (with fix deform remap v)',
+    section: 'control',
+    category: 'Thermostats',
+    doc: 'https://docs.lammps.org/fix_nvt_sllod.html',
+    params: [
+      str('id', 'Fix ID', 'sllod'),
+      str('group', 'Group', 'all'),
+      num('tstart', 'T start', '1.0'),
+      num('tstop', 'T stop', '1.0'),
+      num('tdamp', 'T damp', '1.0'),
+      str('keywords', 'Keywords', '', 'e.g. tchain 1 · psllod yes'),
+    ],
+    // docs.lammps.org/fix_nvt_sllod.html: "fix ID group-ID nvt/sllod keyword
+    // value ..."; "keyword = temp and other keywords from the fix nvt
+    // command"; "temp values = Tstart Tstop Tdamp". It is used with fix
+    // deform ... remap v.
+    build: v => [line('fix', v.id, v.group, 'nvt/sllod temp', v.tstart, v.tstop, v.tdamp, v.keywords)],
+  },
+  {
+    id: 'fix_spring_self',
+    command: 'fix',
+    label: 'fix spring/self — tether each atom to its start',
+    section: 'control',
+    category: 'Forcing',
+    doc: 'https://docs.lammps.org/fix_spring_self.html',
+    params: [
+      str('id', 'Fix ID', 'tether'),
+      str('group', 'Group', 'all'),
+      num('k', 'Spring constant K', '10.0'),
+      en('dir', 'Directions', ['', 'xyz', 'xy', 'xz', 'yz', 'x', 'y', 'z'], '', 'blank = all three (xyz)'),
+    ],
+    // docs.lammps.org/fix_spring_self.html: "fix ID group-ID spring/self K
+    // dir"; "K = spring constant (force/distance units)"; "dir = xyz, xy, xz,
+    // yz, x, y, or z (optional, default: xyz)".
+    build: v => [line('fix', v.id, v.group, 'spring/self', v.k, v.dir)],
+  },
+  {
+    id: 'fix_planeforce',
+    command: 'fix',
+    label: 'fix planeforce — keep motion in a plane',
+    section: 'control',
+    category: 'Constraints',
+    doc: 'https://docs.lammps.org/fix_planeforce.html',
+    params: [
+      str('id', 'Fix ID', 'inplane'),
+      str('group', 'Group', 'all'),
+      num('x', 'Normal x', '0'), num('y', 'Normal y', '0'), num('z', 'Normal z', '1'),
+    ],
+    // docs.lammps.org/fix_planeforce.html: "fix ID group-ID planeforce x y z";
+    // "x y z = 3-vector that is normal to the plane".
+    build: v => [line('fix', v.id, v.group, 'planeforce', v.x, v.y, v.z)],
+  },
+  {
+    id: 'fix_lineforce',
+    command: 'fix',
+    label: 'fix lineforce — keep motion along a line',
+    section: 'control',
+    category: 'Constraints',
+    doc: 'https://docs.lammps.org/fix_lineforce.html',
+    params: [
+      str('id', 'Fix ID', 'online'),
+      str('group', 'Group', 'all'),
+      num('x', 'Direction x', '1'), num('y', 'Direction y', '0'), num('z', 'Direction z', '0'),
+    ],
+    // docs.lammps.org/fix_lineforce.html: "fix ID group-ID lineforce x y z";
+    // "x y z = direction of line as a 3-vector".
+    build: v => [line('fix', v.id, v.group, 'lineforce', v.x, v.y, v.z)],
+  },
+  {
+    id: 'fix_wall_region',
+    command: 'fix',
+    label: 'fix wall/region — wall on a region surface',
+    section: 'control',
+    category: 'Walls',
+    doc: 'https://docs.lammps.org/fix_wall_region.html',
+    params: [
+      str('id', 'Fix ID', 'container'),
+      str('group', 'Group', 'all'),
+      str('region', 'Region ID', 'inside'),
+      en('style', 'Potential', ['lj93', 'lj126', 'lj1043', 'colloid', 'harmonic', 'morse'], 'harmonic'),
+      str('args', 'Args and cutoff', '1.0 1.0 2.5', 'epsilon sigma cutoff · morse: D0 alpha r0 cutoff'),
+    ],
+    // docs.lammps.org/fix_wall_region.html: "fix ID group-ID wall/region
+    // regionID style args ... cutoff"; "style = lj93 or lj126 or lj1043 or
+    // colloid or harmonic or morse"; "args for styles lj93 or lj126 or lj1043
+    // or colloid or harmonic = epsilon sigma"; "args for style morse = D_0
+    // alpha r_0"; "cutoff = distance from wall at which wall-particle
+    // interaction is cut off".
+    build: v => [line('fix', v.id, v.group, 'wall/region', v.region, v.style, v.args)],
+  },
+  {
+    id: 'fix_viscosity',
+    command: 'fix',
+    label: 'fix viscosity — Muller-Plathe momentum swaps',
+    section: 'control',
+    category: 'Forcing',
+    doc: 'https://docs.lammps.org/fix_viscosity.html',
+    params: [
+      str('id', 'Fix ID', 'mpVisc'),
+      str('group', 'Group', 'all'),
+      num('n', 'Swap every N steps', '100'),
+      en('vdim', 'Momentum component', ['x', 'y', 'z'], 'x'),
+      en('pdim', 'Layer direction', ['x', 'y', 'z'], 'z'),
+      num('nbin', 'Layers Nbin (even)', '20'),
+      str('keywords', 'Keywords', '', 'e.g. swap 1 · vtarget INF'),
+    ],
+    // docs.lammps.org/fix_viscosity.html: "fix ID group-ID viscosity N vdim
+    // pdim Nbin keyword value ..."; "vdim = x or y or z"; "pdim = x or y or
+    // z"; "Nbin = # of layers in pdim direction (must be even number)";
+    // "keyword = swap or target".
+    build: v => [line('fix', v.id, v.group, 'viscosity', v.n, v.vdim, v.pdim, v.nbin, v.keywords)],
+  },
+  {
+    id: 'fix_thermal_conductivity',
+    command: 'fix',
+    label: 'fix thermal/conductivity — Muller-Plathe energy swaps',
+    section: 'control',
+    category: 'Forcing',
+    doc: 'https://docs.lammps.org/fix_thermal_conductivity.html',
+    params: [
+      str('id', 'Fix ID', 'mpHeat'),
+      str('group', 'Group', 'all'),
+      num('n', 'Swap every N steps', '100'),
+      en('edim', 'Layer direction', ['x', 'y', 'z'], 'z'),
+      num('nbin', 'Layers Nbin (even)', '20'),
+      str('keywords', 'Keywords', '', 'e.g. swap 1'),
+    ],
+    // docs.lammps.org/fix_thermal_conductivity.html: "fix ID group-ID
+    // thermal/conductivity N edim Nbin keyword value ..."; "edim = x or y or
+    // z"; "Nbin = # of layers in edim direction (must be even number)";
+    // "keyword = swap".
+    build: v => [line('fix', v.id, v.group, 'thermal/conductivity', v.n, v.edim, v.nbin, v.keywords)],
   },
 ];
 

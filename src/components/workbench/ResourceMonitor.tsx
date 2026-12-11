@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { getThemeTokens } from '../../theme';
 import type { FromEngine } from '../../engine/protocol';
 import type { EngineEvent } from '../../engine/types';
-import { deviceHints } from '../../engine/device';
+import { deviceHints, pageGpu, usableCores } from '../../engine/device';
 import { simulatedPerDay } from '../../lammps/thermoUnits';
 
 type Ready = Extract<FromEngine, { type: 'ready' }>;
@@ -52,19 +52,25 @@ const ResourceMonitor: React.FC<{
     const t = setInterval(() => setHeap(pageHeap()), 2000);
     return () => clearInterval(t);
   }, []);
+  // the page's GPU, named in a hint when the engine has no hardware WebGPU adapter (WebGL is read once)
+  const noGpu = !!ready && ready.device.gpu.kind !== 'hardware';
+  const page = useMemo(() => (noGpu ? pageGpu() : null), [noGpu]);
   if (!ready) return null;
   const d = ready.device;
+  const usable = usableCores(d);
   const gpu = d.gpu.kind === 'hardware' ? `GPU ${d.gpu.name || 'hardware'}${d.gpu.compatibility ? ' (compatibility mode)' : ''}`
     : d.gpu.kind === 'software' ? 'GPU: software only' : 'no WebGPU';
   const chip = `rounded px-1.5 py-0.5 ${ct.chipIdle}`;
-  const hints = deviceHints(d);
+  const hints = deviceHints(d, page);
   const sps = perf?.stepsPerSec ?? 0;
   const perDay = runInfo && perf ? simulatedPerDay(runInfo.units, runInfo.dt, sps) : null;
   return (
     <section aria-label="Resource monitor" className={`rounded border p-2 text-[11px] ${ct.divider}`}>
       <p className={`font-semibold ${ct.muted}`}>Device and performance</p>
       <div className="mt-1 flex flex-wrap gap-1">
-        <span className={chip}>{d.cores} cores</span>
+        <span className={chip} title={usable > d.cores ? `The browser reports ${d.cores}; ${usable} were measured running side by side` : 'Logical cores the browser reports'}>
+          {usable} cores{usable > d.cores ? ' (measured)' : ''}
+        </span>
         {d.memoryGB !== null && <span className={chip}>{d.memoryGB} GB</span>}
         <span className={chip} title="Shared memory (a cross-origin isolated page) lets every threaded pair style run on several cores">
           {d.sharedMemory ? 'shared-memory threads' : d.workers ? 'no shared memory' : 'no Web Workers'}

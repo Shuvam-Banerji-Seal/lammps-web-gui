@@ -394,7 +394,7 @@ const computePath = (sys: System, accel: Accel | null, threaded: boolean, partly
   const name = sys.ff.pair?.name ?? 'none';
   if (!pt) {
     if (!sharedThreadsAvailable()) return serial('the page is not cross-origin isolated (no shared memory), so only plain lj/cut runs on threads');
-    return serial('Threads is set to 1');
+    return serial('one CPU thread is selected (Auto picks one only on a single usable core); choose more in Threads');
   }
   switch (pt.skip) {
     case 'small': return serial(`${sys.state.n} atoms; the pair threads start at ${pt.minAtoms} atoms, below that they cost more than they save`);

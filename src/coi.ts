@@ -5,12 +5,20 @@
  * itself. Nothing happens when the page is already isolated (a host that sends the headers), in
  * development, without service workers, or after one reload attempt (a browser that does not
  * support COEP credentialless stays non-isolated and the engine uses message passing).
+ *
+ * An isolated page clears the attempt, so a later hard reload (Shift+Reload bypasses the service
+ * worker and loads the page without isolation) reloads once more instead of staying without
+ * shared-memory threads for the rest of the tab's life.
  */
 export const ensureCrossOriginIsolation = (): void => {
   if (typeof window === 'undefined' || !import.meta.env.PROD) return;
-  if (window.crossOriginIsolated || !window.isSecureContext || !('serviceWorker' in navigator)) return;
-  const base = import.meta.env.BASE_URL;
   const flag = 'coi-reload-attempted';
+  if (window.crossOriginIsolated) {
+    try { sessionStorage.removeItem(flag); } catch { /* storage blocked */ }
+    return;
+  }
+  if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
+  const base = import.meta.env.BASE_URL;
   let attempted = false;
   try { attempted = sessionStorage.getItem(flag) === '1'; } catch { attempted = true; }
   const reloadOnce = () => {

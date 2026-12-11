@@ -1,0 +1,48 @@
+# bench: fix rigid (bodies by molecule) on 27 dimers placed one by one
+# bench-packages: RIGID MOLECULE
+# bench-inputs: dimer.mol
+units           lj
+atom_style      bond
+region          box block 0 10 0 10 0 10
+create_box      2 box bond/types 1 extra/bond/per/atom 1 extra/special/per/atom 1
+molecule        d dimer.mol
+create_atoms    0 single 1.7 1.7 1.7 mol d 1 rotate 17 1 0 0 units box
+create_atoms    0 single 1.7 1.7 5.0 mol d 1 rotate 58 0 1 0 units box
+create_atoms    0 single 1.7 1.7 8.3 mol d 1 rotate 99 0 0 1 units box
+create_atoms    0 single 1.7 5.0 1.7 mol d 1 rotate 140 1 1 0 units box
+create_atoms    0 single 1.7 5.0 5.0 mol d 1 rotate 181 0 1 1 units box
+create_atoms    0 single 1.7 5.0 8.3 mol d 1 rotate 222 1 0 1 units box
+create_atoms    0 single 1.7 8.3 1.7 mol d 1 rotate 263 1 1 1 units box
+create_atoms    0 single 1.7 8.3 5.0 mol d 1 rotate 304 1 2 3 units box
+create_atoms    0 single 1.7 8.3 8.3 mol d 1 rotate 345 3 1 2 units box
+create_atoms    0 single 5.0 1.7 1.7 mol d 1 rotate 26 1 0 0 units box
+create_atoms    0 single 5.0 1.7 5.0 mol d 1 rotate 67 0 1 0 units box
+create_atoms    0 single 5.0 1.7 8.3 mol d 1 rotate 108 0 0 1 units box
+create_atoms    0 single 5.0 5.0 1.7 mol d 1 rotate 149 1 1 0 units box
+create_atoms    0 single 5.0 5.0 5.0 mol d 1 rotate 190 0 1 1 units box
+create_atoms    0 single 5.0 5.0 8.3 mol d 1 rotate 231 1 0 1 units box
+create_atoms    0 single 5.0 8.3 1.7 mol d 1 rotate 272 1 1 1 units box
+create_atoms    0 single 5.0 8.3 5.0 mol d 1 rotate 313 1 2 3 units box
+create_atoms    0 single 5.0 8.3 8.3 mol d 1 rotate 354 3 1 2 units box
+create_atoms    0 single 8.3 1.7 1.7 mol d 1 rotate 35 1 0 0 units box
+create_atoms    0 single 8.3 1.7 5.0 mol d 1 rotate 76 0 1 0 units box
+create_atoms    0 single 8.3 1.7 8.3 mol d 1 rotate 117 0 0 1 units box
+create_atoms    0 single 8.3 5.0 1.7 mol d 1 rotate 158 1 1 0 units box
+create_atoms    0 single 8.3 5.0 5.0 mol d 1 rotate 199 0 1 1 units box
+create_atoms    0 single 8.3 5.0 8.3 mol d 1 rotate 240 1 0 1 units box
+create_atoms    0 single 8.3 8.3 1.7 mol d 1 rotate 281 1 1 1 units box
+create_atoms    0 single 8.3 8.3 5.0 mol d 1 rotate 322 1 2 3 units box
+create_atoms    0 single 8.3 8.3 8.3 mol d 1 rotate 3 3 1 2 units box
+mass            * 1.0
+pair_style      lj/cut 2.5
+pair_coeff      * * 1.0 1.0
+bond_style      zero
+bond_coeff      1
+velocity        all create 1.0 4928 loop geom
+neighbor        0.3 bin
+neigh_modify    exclude molecule/intra all
+fix             1 all rigid molecule
+thermo_style    custom step temp pe ke etotal press
+thermo_modify   format float %.15g
+thermo          10
+run             100

@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import ViewerModule from './components/workbench/ViewerModule';
 import ScriptBuilder from './components/workbench/ScriptBuilder';
-import { FlaskConical, FileCode2, Hammer, Atom as AtomIcon, NotebookPen, Info, X, ExternalLink, HardDrive } from 'lucide-react';
+import { FlaskConical, FileCode2, Hammer, Atom as AtomIcon, NotebookPen, Info, X, ExternalLink, HardDrive, TestTubes } from 'lucide-react';
 import { getThemeTokens, initialTheme, isDarkTheme, nextTheme, THEMES, THEME_STORAGE_KEY, themeColor, Theme } from './theme';
 import { browserStore } from './services/persistence';
 import type { BuilderIncoming } from './lammps/notebookBridge';
@@ -14,31 +14,37 @@ const Notebook = lazy(() => import('./components/workbench/Notebook'));
 const CompilerHelper = lazy(() => import('./components/workbench/CompilerHelper'));
 // The browser-storage drawer, loaded when it is first opened.
 const StoragePanel = lazy(() => import('./components/workbench/StoragePanel'));
+// Native Tests (comparison with the user's own LAMMPS builds) loads when its tab is opened.
+const NativeTests = lazy(() => import('./components/workbench/NativeTests'));
 
-type Module = 'builder' | 'compiler' | 'viewer' | 'notebook';
+type Module = 'builder' | 'compiler' | 'viewer' | 'notebook' | 'nativetest';
 
 const MODULES: { id: Module; label: string; icon: React.ReactNode; hint: string }[] = [
   { id: 'builder', label: 'Script Builder', icon: <FileCode2 size={15} />, hint: 'Build LAMMPS input scripts visually' },
   { id: 'compiler', label: 'Compiler Helper', icon: <Hammer size={15} />, hint: 'Generate clone + CMake build commands' },
   { id: 'viewer', label: 'Structure Viewer', icon: <AtomIcon size={15} />, hint: '3D visualization of LAMMPS/XYZ/PDB/CIF files' },
   { id: 'notebook', label: 'MD Notebook', icon: <NotebookPen size={15} />, hint: 'Run small LAMMPS-style simulations in the browser (WebGPU or CPU)' },
+  { id: 'nativetest', label: 'Native Tests', icon: <TestTubes size={15} />, hint: 'Compare the browser engine with your own LAMMPS builds (serial, MPI, OpenMP, GPU, KOKKOS)' },
 ];
 
 const MODULE_KEY = 'm3d.activeModule';
 const loadLastModule = (): Module => {
+  // the pairing link the native-test runner prints (#bench=...&token=...) opens Native Tests
+  if (typeof window !== 'undefined' && /(^#|&)bench=/.test(window.location.hash)) return 'nativetest';
   try {
     const v = localStorage.getItem(MODULE_KEY);
-    if (v === 'builder' || v === 'compiler' || v === 'viewer' || v === 'notebook') return v;
+    if (v === 'builder' || v === 'compiler' || v === 'viewer' || v === 'notebook' || v === 'nativetest') return v;
   } catch { /* storage unavailable */ }
   return 'builder';
 };
 
 /**
- * LAMMPS Web GUI — four modules:
+ * LAMMPS Web GUI — five modules:
  *  1. Script Builder (primary): visual LAMMPS input construction + flowchart
  *  2. Compiler Helper: package/accelerator selection → build commands
  *  3. Structure Viewer: the original 3D visualizer
  *  4. MD Notebook: runs a documented LAMMPS input subset in the browser
+ *  5. Native Tests: compares the browser engine with the user's own LAMMPS builds (native-bench/)
  *
  * Global light/dark theme (warm coffee-green dark) is owned here and passed
  * to every module so switching modules never loses your look. The active
@@ -206,6 +212,11 @@ const App: React.FC = () => {
             <Notebook theme={theme} incoming={notebookInbox} onIncomingTaken={() => setNotebookInbox(null)}
               onOpenInBuilder={(script) => { setBuilderInbox({ text: script, name: 'From MD Notebook' }); switchModule('builder'); }}
               onOpenInViewer={(file) => { setViewerInbox(file); switchModule('viewer'); }} />
+          </Suspense>
+        )}
+        {module === 'nativetest' && (
+          <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the native tests…</div>}>
+            <NativeTests theme={theme} />
           </Suspense>
         )}
       </main>

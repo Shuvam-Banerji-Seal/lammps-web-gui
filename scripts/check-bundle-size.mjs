@@ -10,7 +10,7 @@
  *                          colour maps, quality presets and scene effects; the
  *                          file parsers run in the parser worker and load on
  *                          the main thread only without one)
- *   lazy JS    <= 158 KB  (code-split modules and small workers, e.g. the
+ *   lazy JS    <= 159 KB  (code-split modules and small workers, e.g. the
  *                          compiler helper with its CMake option tables, the
  *                          file parsers with the dump yaml and cfg readers (the
  *                          viewer's no-worker fallback, the
@@ -20,7 +20,9 @@
  *                          counted, saved as bytes), the browser-storage panel,
  *                          and the pair worker with the threaded neighbor
  *                          search and the pair, EAM and three-body kernels it
- *                          runs on the cores, fetched only for a threaded run)
+ *                          runs on the cores, fetched only for a threaded run,
+ *                          and the engine client, its own small chunk since
+ *                          the notebook and the Native Tests module share it)
  *   engine     <= 400 KB  (the notebook's MD engine: its Web Worker with the
  *                          engine-* chunks it imports statically, and the
  *                          same code split out as the main-thread fallback,
@@ -30,6 +32,12 @@
  *                          worker loads on first use, src/engine/lazyStyles.ts;
  *                          their total is reported, not capped, because a
  *                          script loads only the groups it names)
+ *   native tests <= 20 KB (the Native Tests module, NativeTests-*.js: the
+ *                          comparison with the user's own LAMMPS builds,
+ *                          native-bench/; it loads only when its tab is
+ *                          opened, so it has its own budget and does not take
+ *                          from the lazy one; its test suite is not code and
+ *                          ships as dist/native-bench/suite.json)
  *   any chunk  <= 300 KB  (currently the three.js vendor chunk; the engine
  *                          worker has its own limit above)
  */
@@ -41,10 +49,12 @@ const DIST = new URL('../dist', import.meta.url).pathname;
 const ASSETS = join(DIST, 'assets');
 
 const INITIAL_BUDGET = 411 * 1024;
-const LAZY_BUDGET = 158 * 1024;
+const LAZY_BUDGET = 159 * 1024;
 const CHUNK_BUDGET = 300 * 1024;
 const ENGINE_BUDGET = 400 * 1024;
 const ENGINE_LAZY_CHUNK_BUDGET = 60 * 1024;
+const NATIVE_TESTS_BUDGET = 20 * 1024;
+const isNativeTests = (name) => /^NativeTests-/.test(name);
 // the engine worker and its main-thread fallback chunk (host-*.js) hold the same code
 const isEngine = (name) => /^engine\.worker-/.test(name);
 const isEngineFallback = (name) => /^host-/.test(name);
@@ -66,6 +76,7 @@ let initial = 0;
 let lazy = 0;
 let engine = 0;
 let engineLazy = 0;
+let nativeTests = 0;
 let failed = false;
 const rows = [];
 
@@ -91,8 +102,9 @@ for (const name of readdirSync(ASSETS)) {
   const size = gzipSync(readFileSync(join(ASSETS, name))).length;
   const isInitial = initialNames.has(name);
   const kind = isInitial ? 'initial' : isEngine(name) || engineStartup.has(name) ? 'engine' : isFallbackCopy(name) ? 'engine (fallback copy)'
-    : isEngineLazy(name) ? 'engine (lazy styles)' : 'lazy';
+    : isEngineLazy(name) ? 'engine (lazy styles)' : isNativeTests(name) ? 'native tests' : 'lazy';
   if (kind === 'initial') initial += size; else if (kind === 'engine') engine += size; else if (kind === 'lazy') lazy += size;
+  else if (kind === 'native tests') nativeTests += size;
   else if (kind === 'engine (lazy styles)') {
     engineLazy += size;
     if (size > ENGINE_LAZY_CHUNK_BUDGET) {
@@ -111,6 +123,7 @@ console.table(rows);
 console.log(`initial gzip: ${(initial / 1024).toFixed(1)} KB / budget ${INITIAL_BUDGET / 1024} KB`);
 console.log(`lazy gzip:    ${(lazy / 1024).toFixed(1)} KB / budget ${LAZY_BUDGET / 1024} KB`);
 console.log(`engine gzip:  ${(engine / 1024).toFixed(1)} KB / budget ${ENGINE_BUDGET / 1024} KB`);
+console.log(`native tests gzip: ${(nativeTests / 1024).toFixed(1)} KB / budget ${NATIVE_TESTS_BUDGET / 1024} KB`);
 console.log(`engine lazy styles gzip: ${(engineLazy / 1024).toFixed(1)} KB in total (each chunk <= ${ENGINE_LAZY_CHUNK_BUDGET / 1024} KB)`);
 
 if (initial > INITIAL_BUDGET) {
@@ -119,6 +132,10 @@ if (initial > INITIAL_BUDGET) {
 }
 if (engine > ENGINE_BUDGET) {
   console.error('✗ ENGINE JS BUDGET EXCEEDED');
+  failed = true;
+}
+if (nativeTests > NATIVE_TESTS_BUDGET) {
+  console.error('✗ NATIVE TESTS JS BUDGET EXCEEDED');
   failed = true;
 }
 if (lazy > LAZY_BUDGET) {

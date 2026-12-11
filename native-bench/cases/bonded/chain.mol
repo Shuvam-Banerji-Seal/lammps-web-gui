@@ -1,0 +1,46 @@
+# branched five-atom chain (lammps-web-gui native bench)
+
+5 atoms
+4 bonds
+4 angles
+2 dihedrals
+1 impropers
+
+Coords
+
+1 0.0 0.0 0.0
+2 1.5 0.0 0.0
+3 2.0 1.414 0.0
+4 3.5 1.414 0.3
+5 1.9 -0.9 1.0
+
+Types
+
+1 1
+2 1
+3 1
+4 1
+5 2
+
+Bonds
+
+1 1 1 2
+2 1 2 3
+3 1 3 4
+4 1 2 5
+
+Angles
+
+1 1 1 2 3
+2 1 2 3 4
+3 1 1 2 5
+4 1 3 2 5
+
+Dihedrals
+
+1 1 1 2 3 4
+2 1 5 2 3 4
+
+Impropers
+
+1 1 2 1 3 5

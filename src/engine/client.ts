@@ -60,9 +60,10 @@ export class EngineClient {
   }
 
   /** Starts a fresh session (with `partitions` replicas, as lammps -partition N); resolves with the backend in use. */
-  reset(backend: BackendChoice, frameEvery = 0, threads = 1, frameVelocities = false, partitions = 1): Promise<Extract<FromEngine, { type: 'ready' }>> {
+  /** partitionOutput: the other replicas' thermo rows and files reach the handlers too (the Native Test module). */
+  reset(backend: BackendChoice, frameEvery = 0, threads = 1, frameVelocities = false, partitions = 1, partitionOutput = false): Promise<Extract<FromEngine, { type: 'ready' }>> {
     const p = new Promise<Extract<FromEngine, { type: 'ready' }>>((r) => this.readyWaiters.push(r));
-    this.send({ type: 'reset', backend, threads, frameEvery, frameVelocities, partitions });
+    this.send({ type: 'reset', backend, threads, frameEvery, frameVelocities, partitions, ...(partitionOutput ? { partitionOutput } : {}) });
     return p;
   }
 

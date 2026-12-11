@@ -470,7 +470,11 @@ export const createRunnerServer = (s) => {
           return r;
         });
         queue = job.catch(() => undefined);
-        job.then((r) => send(200, r), (e) => send(500, { error: String(e) }));
+        job.then((r) => send(200, r), (e) => {
+          // the details stay on this computer's console; the page gets a fixed message, not the error or its stack
+          console.error('lammps-bench: run failed:', e);
+          send(500, { error: 'the runner failed to run this case; its terminal shows why' });
+        });
       });
       return;
     }

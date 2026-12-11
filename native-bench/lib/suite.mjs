@@ -90,7 +90,7 @@ export const splitArgs = (s) => {
  */
 const headerValues = (text, key) => {
   const out = [];
-  const re = new RegExp(`^#\\s*${key.replace(/[-]/g, '\\-')}(?::\\s*(.*))?\\s*$`, 'gm');
+  const re = new RegExp(`^#\\s*${key.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}(?::\\s*(.*))?\\s*$`, 'gm');
   let m;
   while ((m = re.exec(text))) out.push((m[1] ?? '').trim());
   return out;

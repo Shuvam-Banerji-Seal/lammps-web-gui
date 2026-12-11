@@ -8,6 +8,8 @@
  *   dist/mcp/index.json       manifest: tools, install commands, links
  *   dist/mcp/index.html       the page for people
  *   dist/llms.txt             a short map of the site
+ *   dist/<page>/index.html    the static pages for people and search engines (mcp/pages.ts), dist/404.html,
+ *                             dist/guides/img/ and dist/sitemap.xml with those pages added
  *
  * The TypeScript sources are loaded through Vite (ssrLoadModule) and bundled with Vite's SSR build, so this needs no
  * other tools than the repository's own.
@@ -34,6 +36,7 @@ const { readSources } = await vite.ssrLoadModule('/mcp/sources.ts');
 const { buildKnowledge } = await vite.ssrLoadModule('/mcp/knowledge.ts');
 const { createMcpServer } = await vite.ssrLoadModule('/mcp/server.ts');
 const site = await vite.ssrLoadModule('/mcp/site.ts');
+const pages = await vite.ssrLoadModule('/mcp/pages.ts');
 const knowledge = buildKnowledge(readSources(root));
 const listed = await createMcpServer(knowledge).handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
 const tools = listed.result.tools;
@@ -43,6 +46,18 @@ writeFileSync(join(out, site.MCP_FILES.knowledge), JSON.stringify(knowledge));
 writeFileSync(join(out, site.MCP_FILES.manifest), `${JSON.stringify(site.manifest(knowledge, tools), null, 2)}\n`);
 writeFileSync(join(out, 'index.html'), site.pageHtml(knowledge, tools));
 writeFileSync(join(dist, 'llms.txt'), site.llmsTxt(knowledge, tools));
+
+// the static pages: a folder with an index.html per page, the 404 page, their screenshots and the sitemap
+const sitePages = pages.sitePages(knowledge);
+for (const p of sitePages) {
+  mkdirSync(join(dist, p.path), { recursive: true });
+  writeFileSync(join(dist, p.path, 'index.html'), p.html);
+}
+writeFileSync(join(dist, '404.html'), pages.notFoundPage(knowledge));
+mkdirSync(join(dist, 'guides', 'img'), { recursive: true });
+for (const f of pages.screenshotFiles()) copyFileSync(join(root, 'docs', 'screenshots', f), join(dist, 'guides', 'img', f));
+writeFileSync(join(dist, 'sitemap.xml'), pages.sitemapWith(knowledge, readFileSync(join(root, 'public', 'sitemap.xml'), 'utf8'), sitePages));
+console.log(`pages: ${sitePages.length} static pages, 404.html and sitemap.xml -> dist/`);
 
 // 2. the server: mcp/main.ts with the knowledge built in, one ES module for Node
 const VIRTUAL = 'virtual:lammps-mcp-knowledge';

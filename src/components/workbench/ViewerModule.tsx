@@ -26,6 +26,7 @@ import { LineChart, Histogram } from '../charts/SimpleChart';
 import { trajStats } from '../../services/trajectoryAnalysis';
 import { useTrajectoryAnalysis } from '../../hooks/useTrajectoryAnalysis';
 import { downloadTextFile } from '../../lammps/exporter';
+import { useModuleActive, useModuleActiveRef } from './moduleVisibility';
 
 /** GitHub mark as inline SVG — lucide 1.x removed brand icons. */
 const GithubIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
@@ -172,6 +173,9 @@ const savedConfig = (): Partial<VisualizationConfig> => {
 
 /** A file handed over from another module (the MD Notebook's run output), loaded like an upload. */
 /** A gzipped file: a .gz name whose first two bytes are the gzip magic 1f 8b. */
+/** The largest text file a tab opens (a JS string holds about 2^29 UTF-16 units). */
+const MAX_TEXT_BYTES = 512 * 2 ** 20;
+
 const isGzipped = (name: string, b0: number, b1: number): boolean => /\.gz$/i.test(name) && b0 === 0x1f && b1 === 0x8b;
 
 export interface ViewerIncomingFile {
@@ -194,6 +198,9 @@ const ViewerModule: React.FC<{
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
+  /** False while another module is on screen (the viewer stays mounted behind it). */
+  const active = useModuleActive();
+  const activeRef = useModuleActiveRef();
   // Theme: controlled by App when provided, else local (standalone/embedded).
   const [localTheme, setLocalTheme] = useState<UITheme>(initialTheme);
   const theme: UITheme = themeProp ?? localTheme;
@@ -347,10 +354,14 @@ const ViewerModule: React.FC<{
   }, []);
 
   useEffect(() => {
+    // Only the flip desktop -> phone closes the sidebar: phones also fire resize when the on-screen keyboard
+    // opens or the address bar shows or hides, which must not close the sidebar under the user's finger.
+    let wasMobile: boolean | null = null;
     const checkMobile = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
-      if (mobile) setIsSidebarOpen(false);
+      if (mobile && wasMobile !== true) setIsSidebarOpen(false);
+      wasMobile = mobile;
     };
     checkMobile();
     window.addEventListener('resize', checkMobile);
@@ -359,6 +370,10 @@ const ViewerModule: React.FC<{
 
   /** The incoming file last taken from App's inbox (see the effect that loads it). */
   const takenFile = useRef<ViewerIncomingFile | null>(null);
+  /** Set once the user opens, drops or pastes a file: the built-in C60 then never replaces it. */
+  const userLoaded = useRef(false);
+  /** The latest parse; an older one that finishes later is dropped, so the newest file always wins. */
+  const parseRequest = useRef(0);
 
   useEffect(() => {
     const fetchInitialData = async () => {
@@ -366,7 +381,8 @@ const ViewerModule: React.FC<{
         const response = await fetch(`${import.meta.env.BASE_URL}c60.data`);
         if (!response.ok) throw new Error(String(response.status));
         const text = await response.text();
-        if (takenFile.current) return; // a file from another module arrived first: keep it
+        // a file from another module, or one the user opened, arrived first: keep it
+        if (takenFile.current || userLoaded.current) return;
         handleVisualize(text, 'lammps', false); // the built-in C60 names no types for a later trajectory
       } catch {
         setError('Failed to load the built-in C60 example.');
@@ -415,6 +431,9 @@ const ViewerModule: React.FC<{
   const handleVisualize = useCallback((text: string, format?: FileFormat, fromUser = true) => {
     setError(null);
     setIsParsing(true);
+    if (fromUser) userLoaded.current = true;
+    const request = ++parseRequest.current;
+    const current = () => request === parseRequest.current;
     const fmt = format ?? detectFileFormat('pasted.txt');
     parseInWorker(text, fmt)
       .catch(err => {
@@ -422,15 +441,15 @@ const ViewerModule: React.FC<{
         // synchronous fallback, without a worker: the parsers load only then (they stay out of the initial bundle)
         return import('../../services/fileParser').then((m) => m.parseFile(text, fmt));
       })
-      .then((d) => applyParsed(d, fmt, fromUser))
-      .then(() => setInputText(text))
+      .then((d) => { if (current()) { applyParsed(d, fmt, fromUser); setInputText(text); } })
       .catch(e => {
+        if (!current()) return;
         // A failed parse must never destroy the structure already on screen:
         // keep moleculeData and the selection untouched and surface the
         // message in the banner over the canvas instead.
         setError(e instanceof Error ? e.message : 'Failed to parse data file.');
       })
-      .finally(() => setIsParsing(false));
+      .finally(() => { if (current()) setIsParsing(false); });
   }, [applyParsed]);
 
   const loadExample = useCallback(async (file: string, format: FileFormat) => {
@@ -462,6 +481,11 @@ const ViewerModule: React.FC<{
    */
   const openGzipped = useCallback(async (name: string, bytes: Uint8Array) => {
     try {
+      // The gzip trailer gives the uncompressed size (mod 2^32). A file that says it holds more than a
+      // browser string can take is refused before decompressing, so a gzip bomb cannot freeze the tab.
+      const n = bytes.length;
+      const declared = n >= 18 ? (bytes[n - 4] | (bytes[n - 3] << 8) | (bytes[n - 2] << 16) | (bytes[n - 1] << 24)) >>> 0 : 0;
+      if (declared > MAX_TEXT_BYTES) throw new Error(`it holds ${(declared / 2 ** 20).toFixed(0)} MB of text, more than the ${MAX_TEXT_BYTES / 2 ** 20} MB a browser tab can open`);
       const { gunzip } = await import('../../engine/gunzip');
       handleFileText(name.replace(/\.gz$/i, ''), new TextDecoder().decode(gunzip(bytes)));
     } catch (e) {
@@ -475,11 +499,16 @@ const ViewerModule: React.FC<{
         const bytes = new Uint8Array(buf);
         if (isGzipped(file.name, bytes[0], bytes[1])) void openGzipped(file.name, bytes);
         else handleFileText(file.name, new TextDecoder().decode(bytes));
-      });
+      }).catch((e: unknown) => setError(`Could not read ${file.name}: ${e instanceof Error ? e.message : String(e)}`));
+      return;
+    }
+    if (file.size > MAX_TEXT_BYTES) {
+      setError(`${file.name} is ${(file.size / 2 ** 20).toFixed(0)} MB; a browser tab can open text files up to ${MAX_TEXT_BYTES / 2 ** 20} MB.`);
       return;
     }
     const reader = new FileReader();
     reader.onload = e => handleFileText(file.name, (e.target?.result as string) ?? '');
+    reader.onerror = () => setError(`Could not read ${file.name}${reader.error ? `: ${reader.error.message}` : ''}.`);
     reader.readAsText(file);
   }, [handleFileText, openGzipped]);
 
@@ -496,12 +525,14 @@ const ViewerModule: React.FC<{
 
   // Drag & drop anywhere on the window
   useEffect(() => {
-    const onDragOver = (e: DragEvent) => { e.preventDefault(); setDragActive(true); };
+    const onDragOver = (e: DragEvent) => { if (!activeRef.current) return; e.preventDefault(); setDragActive(true); };
     const onDragLeave = (e: DragEvent) => {
       if (e.relatedTarget === null) setDragActive(false);
     };
     const onDrop = (e: DragEvent) => {
       setDragActive(false);
+      // the viewer is kept mounted while another module is on screen; a drop there is not for the viewer
+      if (!activeRef.current) return;
       // a drop the browser-storage drawer already took (it stores the files) is not also loaded here
       if (e.defaultPrevented) return;
       e.preventDefault();
@@ -714,7 +745,7 @@ const ViewerModule: React.FC<{
     onPrevFrame: () => setFrameIdx(i => (i - 1 + frameCount) % frameCount),
     onNextFrame: () => setFrameIdx(i => (i + 1) % frameCount),
     onToggleTrajectoryPlay: () => { if (frameCount > 1) setTrajPlaying(v => !v); },
-  });
+  }, active);
 
   // ---- theme tokens (shared warm coffee-green palette, flat, no gradients) ----
   const shared = getThemeTokens(theme);

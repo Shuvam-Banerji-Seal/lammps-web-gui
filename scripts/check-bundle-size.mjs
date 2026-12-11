@@ -5,12 +5,14 @@
  * silent performance regressions from reaching main.
  *
  * Budgets (gzipped):
- *   initial JS <= 411 KB  (what index.html loads: entry + modulepreloads;
- *                          three.js dominates; the structure viewer with its
- *                          colour maps, quality presets and scene effects; the
- *                          file parsers run in the parser worker and load on
- *                          the main thread only without one)
- *   lazy JS    <= 158 KB  (code-split modules and small workers, e.g. the
+ *   initial JS <= 140 KB  (what index.html loads: entry + modulepreloads:
+ *                          React, the app shell and the Script Builder; the
+ *                          structure viewer and three.js load when a 3D view
+ *                          is first shown, so the first paint does not wait
+ *                          for them)
+ *   lazy JS    <= 445 KB  (code-split modules and small workers: three.js and
+ *                          the structure viewer with its colour maps, quality
+ *                          presets and scene effects (about 280 KB), the
  *                          compiler helper with its CMake option tables, the
  *                          file parsers with the dump yaml and cfg readers (the
  *                          viewer's no-worker fallback, the
@@ -40,8 +42,8 @@ import { gzipSync } from 'node:zlib';
 const DIST = new URL('../dist', import.meta.url).pathname;
 const ASSETS = join(DIST, 'assets');
 
-const INITIAL_BUDGET = 411 * 1024;
-const LAZY_BUDGET = 158 * 1024;
+const INITIAL_BUDGET = 140 * 1024;
+const LAZY_BUDGET = 445 * 1024;
 const CHUNK_BUDGET = 300 * 1024;
 const ENGINE_BUDGET = 400 * 1024;
 const ENGINE_LAZY_CHUNK_BUDGET = 60 * 1024;

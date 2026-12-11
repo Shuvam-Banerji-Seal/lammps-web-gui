@@ -105,6 +105,11 @@ const findClose = (s: string, from: number, ch: string, len: number): number => 
 export const parseInline = (s: string): Inline[] => {
   const out: Inline[] = [];
   let buf = '';
+  // findClose returns the first closer at or after its start, so once a search from p finds none, no later
+  // search for the same delimiter can: remember that, so a line of unmatched '*' or '**' stays linear time
+  // (each opener rescanned the rest of the line before: 40 KB of '**' took about 20 s).
+  let noStrongFrom = Infinity;
+  let noEmFrom = Infinity;
   const flush = () => {
     if (buf) out.push({ t: 'text', v: buf });
     buf = '';
@@ -130,7 +135,8 @@ export const parseInline = (s: string): Inline[] => {
       }
     } else if (ch === '*') {
       if (s.startsWith('**', i) && !/\s/.test(s[i + 2] ?? ' ')) {
-        const close = findClose(s, i + 2, '*', 2);
+        const close = i + 2 >= noStrongFrom ? -1 : findClose(s, i + 2, '*', 2);
+        if (close === -1) noStrongFrom = Math.min(noStrongFrom, i + 2);
         if (close !== -1) {
           flush();
           out.push({ t: 'strong', c: parseInline(s.slice(i + 2, close)) });
@@ -138,7 +144,8 @@ export const parseInline = (s: string): Inline[] => {
           continue;
         }
       } else if (!s.startsWith('**', i) && !/\s/.test(s[i + 1] ?? ' ')) {
-        const close = findClose(s, i + 1, '*', 1);
+        const close = i + 1 >= noEmFrom ? -1 : findClose(s, i + 1, '*', 1);
+        if (close === -1) noEmFrom = Math.min(noEmFrom, i + 1);
         if (close !== -1) {
           flush();
           out.push({ t: 'em', c: parseInline(s.slice(i + 1, close)) });
@@ -167,7 +174,10 @@ const parseList = (lines: string[], start: number, re: RegExp): { items: string[
 };
 
 /** Parse Markdown source into blocks. Never throws on odd input; unknown syntax is paragraph text. */
-export const parseMarkdown = (source: string): Block[] => {
+/** Quotes nest at most this deep; deeper `>` levels stay as text, so a crafted cell cannot exhaust the stack. */
+const MAX_QUOTE_DEPTH = 32;
+
+export const parseMarkdown = (source: string, depth = 0): Block[] => {
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Block[] = [];
   let i = 0;
@@ -206,7 +216,11 @@ export const parseMarkdown = (source: string): Block[] => {
         inner.push(QUOTE.exec(lines[i])![1]);
         i++;
       }
-      blocks.push({ t: 'quote', blocks: parseMarkdown(inner.join('\n')) });
+      const text = inner.join('\n');
+      blocks.push({
+        t: 'quote',
+        blocks: depth < MAX_QUOTE_DEPTH ? parseMarkdown(text, depth + 1) : [{ t: 'p', c: [{ t: 'text', v: text }] }],
+      });
       continue;
     }
     if (UL.test(line)) {

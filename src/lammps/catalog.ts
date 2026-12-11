@@ -1953,22 +1953,33 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
   {
     id: 'compute_chunk_atom',
     command: 'compute',
-    label: 'compute chunk/atom — bins, molecules or types as chunks',
+    label: 'compute chunk/atom — layers, molecules or types as chunks',
     section: 'output',
     category: 'Computes',
     doc: 'https://docs.lammps.org/compute_chunk_atom.html',
     params: [
       str('id', 'Compute ID', 'layers'),
       str('group', 'Group', 'all'),
-      en('style', 'Chunk style', ['bin/1d', 'bin/2d', 'bin/3d', 'bin/sphere', 'bin/cylinder', 'molecule', 'type'], 'bin/1d'),
-      str('args', 'Style args and keywords', 'z lower 0.05 units reduced', 'bin/1d: dim origin delta · molecule/type: none'),
+      en('style', 'Chunk style', ['bin/1d', 'molecule', 'type'], 'bin/1d'),
+      en('dim', 'Layer axis (bin/1d)', ['x', 'y', 'z'], 'z'),
+      str('origin', 'Origin (bin/1d)', 'lower', 'lower · center · upper · a coordinate'),
+      num('delta', 'Layer thickness (bin/1d)', '0.05'),
+      en('units', 'units kw (bin/1d)', ['', 'box', 'lattice', 'reduced'], 'reduced', 'reduced: fractions of the box; blank: lattice (the default)'),
+      str('keywords', 'Other keywords', '', 'e.g. nchunk once · ids once · compress yes'),
     ],
     // docs.lammps.org/compute_chunk_atom.html: "compute ID group-ID chunk/atom
     // style args keyword values ..."; "bin/1d args = dim origin delta"; "dim
     // = x or y or z"; "origin = lower or center or upper or coordinate value";
     // "molecule args = none"; "type args = none"; "units value = box or
-    // lattice or reduced".
-    build: v => [line('compute', v.id, v.group, 'chunk/atom', v.style, v.args)],
+    // lattice or reduced". Other bin styles (bin/2d, bin/3d, bin/sphere,
+    // bin/cylinder) and the c_ID / f_ID / v_name styles go through compute (any style).
+    build: v => {
+      const bin = v.style === 'bin/1d';
+      return [line('compute', v.id, v.group, 'chunk/atom', v.style,
+        bin ? line(v.dim, v.origin, v.delta) : '',
+        bin && v.units ? line('units', v.units) : '',
+        v.keywords)];
+    },
   },
   {
     id: 'compute_msd_chunk',
@@ -3401,7 +3412,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_nvt_sllod',
     command: 'fix',
-    label: 'fix nvt/sllod — thermostat for sheared flow',
+    label: 'fix nvt/sllod — thermostat for sheared flow (with fix deform remap v)',
     section: 'control',
     category: 'Thermostats',
     doc: 'https://docs.lammps.org/fix_nvt_sllod.html',

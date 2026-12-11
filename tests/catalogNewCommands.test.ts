@@ -97,6 +97,12 @@ describe('new Script Builder commands', () => {
     expect(m?.def.id).toBe(id);
   });
 
+  it('imports common chunk/atom lines into the chunk editor', () => {
+    for (const l of ['compute 1 all chunk/atom molecule', 'compute bin all chunk/atom bin/1d y 0.0 1.0', 'compute cchT all chunk/atom bin/1d z lower 0.05 units reduced nchunk once']) {
+      expect(matchLine(tokenizeLine(l))?.def.id, l).toBe('compute_chunk_atom');
+    }
+  });
+
   it('emits the documented lines', () => {
     const b = (id: string, p: Record<string, string> = {}) => COMMAND_BY_ID[id].build({ ...defaultParams(COMMAND_BY_ID[id]), ...p })[0];
     expect(b('region_cone')).toBe('region funnel cone z 5 5 1 4 0 10');
@@ -110,5 +116,9 @@ describe('new Script Builder commands', () => {
     expect(b('fix_wall_region', { style: 'morse', args: '1.0 2.0 1.5 3.0' })).toBe('fix container all wall/region inside morse 1.0 2.0 1.5 3.0');
     expect(b('fix_viscosity')).toBe('fix mpVisc all viscosity 100 x z 20');
     expect(b('fix_thermal_conductivity')).toBe('fix mpHeat all thermal/conductivity 100 z 20');
+    expect(b('compute_chunk_atom')).toBe('compute layers all chunk/atom bin/1d z lower 0.05 units reduced');
+    // molecule and type chunks take no bin arguments, whatever the bin fields still hold
+    expect(b('compute_chunk_atom', { style: 'molecule', keywords: 'nchunk once' })).toBe('compute layers all chunk/atom molecule nchunk once');
+    expect(b('compute_chunk_atom', { style: 'type', units: '' })).toBe('compute layers all chunk/atom type');
   });
 });

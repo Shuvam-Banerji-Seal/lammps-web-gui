@@ -1,4 +1,5 @@
 import { Atom, Bond, MoleculeData, AtomTypeInfo, BoxBounds } from '../types';
+import { generalTriclinic } from './generalTriclinic';
 import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
 
 /** Sections whose contents we consume. */
@@ -353,7 +354,9 @@ export const parseDataFile = (data: string): MoleculeData => {
   let currentSection: Section = 'none';
   let atomLayoutHint: HintStyle | undefined;
   let ntypes: number | null = null; // from the header line "N atom types"
-  let headerStyle: HintStyle | undefined; // from an "N lines" / "N triangles" / ... header line
+  let headerStyle: HintStyle | undefined;
+  // general triclinic edge vectors and origin, when the header gives them instead of xlo xhi ... lines
+  const general: Partial<Record<'avec' | 'bvec' | 'cvec' | 'origin', [number, number, number]>> = {}; // from an "N lines" / "N triangles" / ... header line
 
   let box: BoxBounds | undefined;
 
@@ -410,6 +413,14 @@ export const parseDataFile = (data: string): MoleculeData => {
         else if (axis === 'ylo') { box.ylo = lo; box.yhi = hi; }
         else if (axis === 'zlo') { box.zlo = lo; box.zhi = hi; }
       }
+      continue;
+    }
+
+    // --- General triclinic edges (read_data.html: "avec", "bvec", "cvec" and "abc origin" header lines) ---
+    const generalMatch = content.match(/^([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+(avec|bvec|cvec|abc\s+origin)$/);
+    if (generalMatch) {
+      const v: [number, number, number] = [parseFloat(generalMatch[1]), parseFloat(generalMatch[2]), parseFloat(generalMatch[3])];
+      if (v.every(Number.isFinite)) general[generalMatch[4].startsWith('abc') ? 'origin' : (generalMatch[4] as 'avec' | 'bvec' | 'cvec')] = v;
       continue;
     }
 
@@ -505,6 +516,15 @@ export const parseDataFile = (data: string): MoleculeData => {
     if (t !== undefined && masses[t] === undefined) masses[t] = labelMasses[label];
   }
 
+  // --- A general triclinic box: rotate the atoms into the restricted box the viewer draws (the structure is unchanged)
+  if (general.avec && general.bvec && general.cvec) {
+    const g = generalTriclinic(general.avec, general.bvec, general.cvec, general.origin ?? [0, 0, 0]);
+    if (g) {
+      box = g.box;
+      for (const a of atoms) [a.x, a.y, a.z] = g.point(a.x, a.y, a.z);
+    }
+  }
+
   // --- Extents from the final atoms array (every accepted atom counts) ---
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -565,9 +585,10 @@ export const parseDataFile = (data: string): MoleculeData => {
   // --- Centering: prefer simulation box center when available ---
   const safeCenter = (() => {
     if (box) {
+      // the middle of the cell: for a tilted cell the tilts move it off the middle of xlo..xhi
       return {
-        x: (box.xlo + box.xhi) / 2,
-        y: (box.ylo + box.yhi) / 2,
+        x: (box.xlo + box.xhi + (box.xy ?? 0) + (box.xz ?? 0)) / 2,
+        y: (box.ylo + box.yhi + (box.yz ?? 0)) / 2,
         z: (box.zlo + box.zhi) / 2,
       };
     }

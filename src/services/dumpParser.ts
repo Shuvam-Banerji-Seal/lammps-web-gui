@@ -1,6 +1,7 @@
 import { Atom, MoleculeData, AtomTypeInfo, BoxBounds, TrajectoryFrame } from '../types';
 import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
 import { inferBonds } from './bondInference';
+import { generalTriclinic, type GeneralTriclinic } from './generalTriclinic';
 import { atomicNumberByType } from './elementTypes';
 import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './parser';
 
@@ -42,7 +43,11 @@ import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './pars
  *    A mass column names no element in lj, si, cgs, micro or nano units (an
  *    ITEM: UNITS block, dump_modify units yes), or, when the dump does not
  *    say, when its masses look like lj reduced units (all at most 3.5 and
- *    none hydrogen's 1.008): lj mass 1 is not hydrogen.
+ *    each a whole number of quarters, such as 1, 0.5 or 2): lj mass 1 is
+ *    not hydrogen.
+ *  - General triclinic boxes (dump_modify triclinic/general yes, "ITEM: BOX
+ *    BOUNDS abc origin") are rotated into the restricted box, as LAMMPS does
+ *    internally (src/services/generalTriclinic.ts).
  *    Otherwise the atom keeps its LAMMPS type and the type's element is
  *    unknown ('X'): a type NUMBER is never read as an atomic number (types
  *    are numbered in the input's own order, so type 2 is as likely H as He;
@@ -304,7 +309,18 @@ export const parseDumpFile = (data: string): MoleculeData => {
     while (i < lines.length && !lines[i].trim().startsWith('ITEM:')) i++;
     if (i >= lines.length) break;
     let frameBox: BoxBounds | undefined;
-    if (lines[i].trim().startsWith('ITEM: BOX BOUNDS')) {
+    let frameGeneral: GeneralTriclinic | null = null;
+    if (lines[i].trim().startsWith('ITEM: BOX BOUNDS abc origin')) {
+      // dump_modify triclinic/general yes (dump.html): "ITEM: BOX BOUNDS abc origin" then "ax ay az originx",
+      // "bx by bz originy", "cx cy cz originz"; positions and velocities are in the same general frame
+      i++;
+      const rows = [0, 1, 2].map(() => (lines[i++]?.trim().split(/\s+/).map(Number) ?? []));
+      if (rows.every((r) => r.length >= 4 && r.slice(0, 4).every(Number.isFinite))) {
+        const [a, b, c] = rows;
+        frameGeneral = generalTriclinic([a[0], a[1], a[2]], [b[0], b[1], b[2]], [c[0], c[1], c[2]], [a[3], b[3], c[3]]);
+        if (frameGeneral) frameBox = frameGeneral.box;
+      }
+    } else if (lines[i].trim().startsWith('ITEM: BOX BOUNDS')) {
       const hasTilt = /\bxy\b/.test(lines[i]);
       i++;
       const readBound = (): [number, number, number] | null => {
@@ -356,6 +372,15 @@ export const parseDumpFile = (data: string): MoleculeData => {
         frameWrapped = parsed.wrapped;
       }
       i++;
+    }
+
+    if (frameGeneral && (col.has('x') || col.has('xu'))) {
+      // (scaled columns were already mapped through the restricted box) into the restricted box the viewer draws: a rotation about the origin, so the structure is unchanged
+      const g = frameGeneral;
+      for (const a of atoms) {
+        [a.x, a.y, a.z] = g.point(a.x, a.y, a.z);
+        if (a.vx !== undefined && a.vy !== undefined && a.vz !== undefined) [a.vx, a.vy, a.vz] = g.vector(a.vx, a.vy, a.vz);
+      }
     }
 
     if (atoms.length < numAtoms) {

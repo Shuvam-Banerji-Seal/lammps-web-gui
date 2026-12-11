@@ -448,24 +448,23 @@ export class FixLangevin extends Fix {
     const damp = this.damp, ftm2v = u.ftm2v;
     const c24 = Math.sqrt(24.0 * u.boltz / damp / s.dt / u.mvv2e);
     let sx = 0, sy = 0, sz = 0;
+    // a per-type mass and one target temperature: gamma1 and gamma2 depend on the type alone, so gammas (the formula
+    // of the per-atom case below, the same bits) runs once per type instead of once per atom
+    const gt = !rmass && !tforce ? this.gammaByType(s.massByType, c24, tsqrt) : null;
     for (const i of nativeOrder(s)) {
       if (!(mask[i] & this.groupBit)) continue;
-      const ts = tforce ? Math.sqrt(tforce[i]) : tsqrt;
-      const ratio = this.ratio[type[i]];
       let g1: number, g2: number;
-      if (rmass) {
+      if (gt) {
+        g1 = gt[2 * type[i]]; g2 = gt[2 * type[i] + 1];
+      } else if (rmass) {
+        const ts = tforce ? Math.sqrt(tforce[i]) : tsqrt;
+        const ratio = this.ratio[type[i]];
         g1 = -rmass[i] / damp / ftm2v;
         g2 = Math.sqrt(rmass[i]) * c24 / ftm2v;
         g1 *= 1.0 / ratio;
         g2 *= 1.0 / Math.sqrt(ratio) * ts;
       } else {
-        const m = s.massByType[type[i]];
-        g1 = -m / damp / ftm2v;
-        g2 = Math.sqrt(m) / ftm2v;
-        g2 *= c24;
-        g1 *= 1.0 / ratio;
-        g2 *= 1.0 / Math.sqrt(ratio);
-        g2 *= ts;
+        [g1, g2] = this.gammas(s.massByType[type[i]], this.ratio[type[i]], c24, tforce ? Math.sqrt(tforce[i]) : tsqrt);
       }
       // three draws per atom, also in 2d (native keeps the z component)
       let rx = g2 * (this.rng.uniform() - 0.5), ry = g2 * (this.rng.uniform() - 0.5), rz = g2 * (this.rng.uniform() - 0.5);
@@ -497,6 +496,27 @@ export class FixLangevin extends Fix {
         uniform: () => this.rng.uniform(),
       });
     }
+  }
+
+  /** gamma1 and gamma2 of a per-type mass m (native post_force_templated and init's gfactor1, gfactor2). */
+  private gammas(m: number, ratio: number, c24: number, ts: number): [number, number] {
+    const ftm2v = this.sys.state.units.ftm2v;
+    const g1 = -m / this.damp / ftm2v;
+    let g2 = Math.sqrt(m) / ftm2v;
+    g2 *= c24;
+    g2 *= 1.0 / Math.sqrt(ratio);
+    g2 *= ts;
+    return [g1 * (1.0 / ratio), g2];
+  }
+
+  private gType = new Float64Array(0);
+
+  /** gammas of every type, as pairs g1, g2 at 2 type, 2 type + 1. */
+  private gammaByType(massByType: Float64Array, c24: number, ts: number): Float64Array {
+    const nt = massByType.length;
+    if (this.gType.length !== 2 * nt) this.gType = new Float64Array(2 * nt);
+    for (let t = 1; t < nt; t++) [this.gType[2 * t], this.gType[2 * t + 1]] = this.gammas(massByType[t], this.ratio[t], c24, ts);
+    return this.gType;
   }
 
   /**

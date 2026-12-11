@@ -4,6 +4,7 @@ import { tallyAtom } from './lj_cut';
 import { parseNum } from '../util';
 import { erfcPoly, EWALD_F, ErfcTableCache } from '../erfc';
 import { libm } from '../../libm';
+import { ROW_BLOCK, rowFilter } from '../rowFilter';
 
 /*
  * CHARMM LJ + Coulomb pair styles with the energy switching function:
@@ -319,17 +320,23 @@ export class PairLJCharmmCoulCharmm extends Pair {
     const tally = pc.eatom !== null || pc.vatom !== null;
     let evdwl = 0, ecoul = 0;
     const nb = list.neighbors;
+    // an entry at or past both cutoffs adds nothing (fpair and e stay 0): the loop runs over the others (rowFilter.ts)
+    const rf = rowFilter;
+    const cutMaxSq = Math.max(bL2, cutCoulSq);
     for (let i = list.ilo ?? 0; i < list.inum; i++) {
       const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
       const qi = q[i];
       const ti = type[i] * nt;
       let fxi = 0, fyi = 0, fzi = 0;
-      for (let k = list.firstneigh[i], k1 = k + list.numneigh[i]; k < k1; k++) {
-        const jj = nb[k];
+      const k0 = list.firstneigh[i];
+      const n = rf.within(x, nb, k0, k0 + list.numneigh[i], xi, yi, zi, cutMaxSq);
+      const kj = rf.jj, krsq = rf.rsq;
+      for (let kk = 0; kk < n; kk++) {
+        const jj = kj[kk];
         const j = jj & NEIGHMASK;
         const sb = jj >>> SBBITS;
         const dx = xi - x[3 * j], dy = yi - x[3 * j + 1], dz = zi - x[3 * j + 2];
-        const rsq = dx * dx + dy * dy + dz * dz;
+        const rsq = krsq[kk];
         const t = ti + type[j];
         let fpair = 0, e = 0;
         if (rsq < bL2) {
@@ -475,8 +482,22 @@ export class PairLJCharmmCoulLong extends PairLJCharmmCoulCharmm {
    * A subclass that overrides the Coulomb term (lj/charmm/coul/msm) runs the base loop.
    */
   override compute(pc: PairCompute): void {
-    if (Object.getPrototypeOf(this) !== PairLJCharmmCoulLong.prototype) { super.compute(pc); return; }
+    // per-atom tallies (and a subclass with its own Coulomb term) take the base loop: the same bits, see above
+    if (Object.getPrototypeOf(this) !== PairLJCharmmCoulLong.prototype || pc.eatom !== null || pc.vatom !== null) { super.compute(pc); return; }
     this.qqrd2eLast = pc.qqrd2e;
+    const list = pc.half!;
+    // blocks of rows, the energy sums carried through them in order (ROW_BLOCK in rowFilter.ts)
+    const es = this.eSums;
+    es[0] = 0; es[1] = 0;
+    for (let lo = list.ilo ?? 0; lo < list.inum; lo += ROW_BLOCK) this.computeRows(pc, lo, Math.min(list.inum, lo + ROW_BLOCK));
+    pc.acc.evdwl += es[0];
+    pc.acc.ecoul += es[1];
+  }
+
+  /** The running evdwl and ecoul of compute's blocks. */
+  private readonly eSums = new Float64Array(2);
+
+  private computeRows(pc: PairCompute, ilo: number, ihi: number): void {
     const list = pc.half!;
     const { x, f, type, q } = pc;
     const nt = this.ntypes + 1;
@@ -487,20 +508,26 @@ export class PairLJCharmmCoulLong extends PairLJCharmmCoulCharmm {
     const tab = this.erfcTables.get(this.table, this.gEwald, this.cutCoul * this.cutCoul, this.tabinnerRsq);
     const tabInner = tab ? tab.inner : Infinity;
     const tv = this.tabVals;
-    const tally = pc.eatom !== null || pc.vatom !== null;
-    let evdwl = 0, ecoul = 0;
+    const es = this.eSums;
+    let evdwl = es[0], ecoul = es[1];
     const nb = list.neighbors;
-    for (let i = list.ilo ?? 0; i < list.inum; i++) {
+    // an entry at or past both cutoffs adds nothing (fpair and e stay 0): the loop runs over the others (rowFilter.ts)
+    const rf = rowFilter;
+    const cutMaxSq = Math.max(bL2, cutCoulSq);
+    for (let i = ilo; i < ihi; i++) {
       const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
       const qi = q[i];
       const ti = type[i] * nt;
       let fxi = 0, fyi = 0, fzi = 0;
-      for (let k = list.firstneigh[i], k1 = k + list.numneigh[i]; k < k1; k++) {
-        const jj = nb[k];
+      const k0 = list.firstneigh[i];
+      const n = rf.within(x, nb, k0, k0 + list.numneigh[i], xi, yi, zi, cutMaxSq);
+      const kj = rf.jj, krsq = rf.rsq;
+      for (let kk = 0; kk < n; kk++) {
+        const jj = kj[kk];
         const j = jj & NEIGHMASK;
         const sb = jj >>> SBBITS;
         const dx = xi - x[3 * j], dy = yi - x[3 * j + 1], dz = zi - x[3 * j + 2];
-        const rsq = dx * dx + dy * dy + dz * dz;
+        const rsq = krsq[kk];
         const t = ti + type[j];
         let fpair = 0, e = 0;
         if (rsq < bL2) {
@@ -556,12 +583,10 @@ export class PairLJCharmmCoulLong extends PairLJCharmmCoulCharmm {
         if (fpair === 0 && e === 0) continue;
         fxi += dx * fpair; fyi += dy * fpair; fzi += dz * fpair;
         f[3 * j] -= dx * fpair; f[3 * j + 1] -= dy * fpair; f[3 * j + 2] -= dz * fpair;
-        if (tally) tallyAtom(pc, i, j, e, fpair, dx, dy, dz);
       }
       f[3 * i] += fxi; f[3 * i + 1] += fyi; f[3 * i + 2] += fzi;
     }
-    pc.acc.evdwl += evdwl;
-    pc.acc.ecoul += ecoul;
+    es[0] = evdwl; es[1] = ecoul;
   }
 
   protected override coulTerm(rsq: number, fc: number, qi: number, qj: number, qqrd2e: number): { e: number; f: number } {
@@ -732,17 +757,23 @@ abstract class PairLJCharmmfswBase extends PairLJCharmmCoulCharmm {
     const tally = pc.eatom !== null || pc.vatom !== null;
     let evdwl = 0, ecoul = 0;
     const nb = list.neighbors;
+    // an entry at or past both cutoffs adds nothing (fpair and e stay 0): the loop runs over the others (rowFilter.ts)
+    const rf = rowFilter;
+    const cutMaxSq = Math.max(bL2, cutCoulSq);
     for (let i = list.ilo ?? 0; i < list.inum; i++) {
       const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
       const qi = q[i];
       const ti = type[i] * nt;
       let fxi = 0, fyi = 0, fzi = 0;
-      for (let k = list.firstneigh[i], k1 = k + list.numneigh[i]; k < k1; k++) {
-        const jj = nb[k];
+      const k0 = list.firstneigh[i];
+      const n = rf.within(x, nb, k0, k0 + list.numneigh[i], xi, yi, zi, cutMaxSq);
+      const kj = rf.jj, krsq = rf.rsq;
+      for (let kk = 0; kk < n; kk++) {
+        const jj = kj[kk];
         const j = jj & NEIGHMASK;
         const sb = jj >>> SBBITS;
         const dx = xi - x[3 * j], dy = yi - x[3 * j + 1], dz = zi - x[3 * j + 2];
-        const rsq = dx * dx + dy * dy + dz * dz;
+        const rsq = krsq[kk];
         const t = ti + type[j];
         let fpair = 0, e = 0;
         if (rsq < bL2) {

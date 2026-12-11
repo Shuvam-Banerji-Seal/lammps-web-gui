@@ -5,7 +5,7 @@ import type { SimState, TopoList } from '../types';
 import type { Geometry } from '../domain';
 import type { Neighbor, SpecialSettings } from '../neighbor';
 import { buildAtomMap, buildSpecial, dropTopoType, filterTopo, hasCharge, removeSpecial12, type SpecialList, APIP_F_CONST_LAMBDA, APIP_F_DYN_LAMBDA, APIP_LAMBDA_REQUIRED } from '../atoms';
-import { BOND_REMOVED, clearAccum, newAccum, StyleError, type Accum, type Bonded, type KSpace, type Pair, type PairCompute, type PairKernels, type StyleContext } from './types';
+import { BOND_REMOVED, clearAccum, newAccum, StyleError, type Accum, type Bonded, type BondedCompute, type KSpace, type Pair, type PairCompute, type PairKernels, type StyleContext } from './types';
 import { PairHybrid } from './pair/hybrid';
 import { checkKspacePair } from './kspaceCheck';
 import { SMD_DESPH } from '../smd';
@@ -102,6 +102,8 @@ export class ForceField {
     /** the threads for the loops of a style computed here (Pair.threadKernel), or null; and how many such loops ran */
     kernelsFor?(pair: Pair, slot?: number): PairKernels | null;
     readonly kernelCalls?: number;
+    /** runs a bonded style's compute on the threads; false (nothing done) when it cannot (cpu/bondedThreads.ts) */
+    bonded?(style: Bonded, bc: BondedCompute): boolean;
     /** loads the threads' module of each GPL-ported style among `names` before a run (cpu/pairThreads.ts) */
     preload?(names: readonly string[]): Promise<void>;
     /** for the resource monitor: the thread count, the size threshold, and why the last call stayed on one thread */
@@ -526,7 +528,7 @@ export class ForceField {
         if (!style || !want(t)) return;
         Object.assign(bc, termArrays(t), { cvatom: centroidArray(t) });
         bc.virial = virial;
-        style.compute(bc);
+        if (!this.pairThreads?.bonded?.(style, bc)) style.compute(bc);
       };
       run(this.bond, 'bond', acc.vbond);
       // bpm bonds that broke this step (type set to 0): their 1-2 special entries go, so the next neighbor build uses the new lists

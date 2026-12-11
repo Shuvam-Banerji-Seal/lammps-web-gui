@@ -1,7 +1,7 @@
 import { SimpleBonded, atomIndex, dihedralGeometry, applyDihedral, termDelta } from '../bonded_util';
 import { parseNum, parseInt_ } from '../util';
 import { StyleError, addPairCentroid, type BondedCompute, type Pair, type StyleContext, bondedCoeffArgs } from '../types';
-import { PairHybrid } from '../pair/hybrid';
+import type { PairHybrid } from '../pair/hybrid';
 import { libm } from '../../libm';
 
 /*
@@ -71,6 +71,8 @@ const LJ_PLAIN_PAIRS = new Set([
   'lj/charmmfsw/coul/charmmfsh', 'lj/charmmfsw/coul/long',
 ]);
 
+const isHybrid = (pair: Pair): pair is PairHybrid => Array.isArray((pair as Partial<PairHybrid>).subs);
+
 /** Pair-style cut data the 1-4 terms need; the pair keeps these as protected fields. */
 interface PairCuts { inner: number; outer: number; cutCoul: number; coulConstScale: number; p: { get(name: string, i: number, j: number): number } }
 
@@ -115,7 +117,10 @@ export class DihedralCharmm extends SimpleBonded {
    * these sub-styles adds a 1-4 term. The engine accepts the lj/charmm sub-style with any of momb, morse or eam/fs.
    */
   protected resolveLjPair(pair: Pair): Pair {
-    if (!(pair instanceof PairHybrid)) return pair;
+    // a pair_style hybrid is the one pair style with sub-styles (pair/hybrid.ts); tested by that field rather than by its
+    // class, so that this module does not load the hybrid style's module (the pair threads' worker builds this style,
+    // cpu/bondedThreads.ts)
+    if (!isHybrid(pair)) return pair;
     const ljSubs = pair.subs.filter((s) => LJ_PLAIN_PAIRS.has(s.style.name) || s.style.name.startsWith('lj/charmmfsw/'));
     const others = pair.subs.filter((s) => !ljSubs.includes(s));
     if (ljSubs.length !== 1 || others.some((s) => !NO_14_SUBSTYLES.has(s.style.name))) {

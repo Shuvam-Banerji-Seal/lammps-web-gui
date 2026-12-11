@@ -34,7 +34,13 @@ const GROUP_LABELS: Record<FlagDetail['group'], string> = {
   mpi: 'MPI',
 };
 
-/** Merge stored options onto current defaults (schema-evolution safe). */
+/**
+ * Merge stored options onto current defaults (schema-evolution safe). Every value goes into a shell script the user
+ * is told to run, and browser storage is shared by every site on this github.io host, so only values the UI itself
+ * can produce are kept: known package names, known option values, a known preset; the repository and branch, which
+ * the UI does not edit, always come from the defaults.
+ */
+const KNOWN_PACKAGES = new Set(LMP_PACKAGES.map(p => p.name));
 const reviveOptions = (raw: unknown): CompilerOptions | null => {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Partial<CompilerOptions>;
@@ -42,19 +48,26 @@ const reviveOptions = (raw: unknown): CompilerOptions | null => {
     return null;
   }
   const knownAccel = ACCELERATORS.some(a => a.id === r.accelerator);
+  const options: Record<string, string> = { ...DEFAULT_COMPILER_OPTIONS.options };
+  if (typeof r.options === 'object' && r.options) {
+    for (const bo of BUILD_OPTIONS) {
+      const v = (r.options as Record<string, unknown>)[bo.key];
+      if (typeof v === 'string' && bo.values.includes(v)) options[bo.key] = v;
+    }
+  }
   return {
     ...DEFAULT_COMPILER_OPTIONS,
-    ...r,
     os: r.os === 'windows' ? 'windows' : 'linux',
-    presetId: typeof r.presetId === 'string' ? r.presetId : DEFAULT_COMPILER_OPTIONS.presetId,
+    presetId: typeof r.presetId === 'string' && (r.presetId === '' || PRESETS.some(p => p.id === r.presetId))
+      ? r.presetId : DEFAULT_COMPILER_OPTIONS.presetId,
     manualPackages: Array.isArray(r.manualPackages)
-      ? r.manualPackages.filter((p): p is string => typeof p === 'string')
+      ? r.manualPackages.filter((p): p is string => typeof p === 'string' && KNOWN_PACKAGES.has(p))
       : [],
     accelerator: knownAccel ? r.accelerator! : DEFAULT_COMPILER_OPTIONS.accelerator,
     buildType: r.buildType === 'Debug' || r.buildType === 'RelWithDebInfo' ? r.buildType : 'Release',
     withMpi: r.withMpi !== false,
     jobs: Number.isFinite(r.jobs) && (r.jobs as number) >= 1 ? Math.min(256, Math.round(r.jobs as number)) : 8,
-    options: { ...DEFAULT_COMPILER_OPTIONS.options, ...(typeof r.options === 'object' && r.options ? r.options : {}) },
+    options,
   };
 };
 

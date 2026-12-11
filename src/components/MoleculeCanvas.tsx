@@ -18,6 +18,7 @@ import AtomLabels from './AtomLabels';
 import MeasurementOverlay from './MeasurementOverlay';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary';
 import SceneEffects from './SceneEffects';
+import { useModuleActive } from './workbench/moduleVisibility';
 import { qualityDpr, shadowLimit, shadowMapSize, meshMode, cylinderBondMode } from '../services/atomStyle';
 import { COLOR_BY_LABELS, colorMapGradient, isContinuous, scalarRange } from '../services/colorMaps';
 
@@ -103,9 +104,19 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
   const [hover, setHover] = useState<HoverInfo | null>(null);
   // The GL registry must not pin this renderer (and its scene) after unmount.
   const glRef = useRef<THREE.WebGLRenderer | null>(null);
+  const glEntryRef = useRef<{ gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null>(null);
   useEffect(() => () => {
     if (glRef.current && getActiveGL()?.gl === glRef.current) registerActiveGL(null);
   }, []);
+  // With the viewer and the notebook both mounted, screenshots and recordings must read the canvas that
+  // is on screen: the visible module's canvas holds the registry, a hidden one lets go of it.
+  const moduleActive = useModuleActive();
+  useEffect(() => {
+    const entry = glEntryRef.current;
+    if (!entry) return;
+    if (moduleActive) registerActiveGL(entry);
+    else if (getActiveGL()?.gl === entry.gl) registerActiveGL(null);
+  }, [moduleActive]);
   // Adaptive quality: PerformanceMonitor lowers this when FPS dips (P6).
   const [perfFactor, setPerfFactor] = useState(1);
 
@@ -250,8 +261,13 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
         // Demand mode = zero idle GPU/CPU burn; OrbitControls' onChange
         // invalidates during interaction and damping settles naturally.
         // Recording forces continuous frames so captured video has motion.
-        frameloop={autoRotate || forceContinuousRender ? 'always' : 'demand'}
-        onCreated={({ gl, scene, camera }) => { glRef.current = gl; registerActiveGL({ gl, scene, camera }); }}
+        // A module kept mounted behind another one (src/App.tsx) draws nothing until it is shown again.
+        frameloop={!moduleActive ? 'never' : autoRotate || forceContinuousRender ? 'always' : 'demand'}
+        onCreated={({ gl, scene, camera }) => {
+          glRef.current = gl;
+          glEntryRef.current = { gl, scene, camera };
+          if (moduleActive) registerActiveGL(glEntryRef.current);
+        }}
         gl={{
           antialias: atoms.length <= 20000,
           alpha: false,

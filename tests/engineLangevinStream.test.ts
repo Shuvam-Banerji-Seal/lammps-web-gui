@@ -55,3 +55,22 @@ write_dump all custom langevin_probe.dump id type fx fy fz modify format float %
     });
   });
 });
+
+describe('fix langevin per-type damping factors', () => {
+  // a constant target temperature forms gamma1 and gamma2 once per type; an atom-style variable of the same value
+  // forms them per atom with the same formula: the forces must be the same bits
+  const forces = async (temp: string) => {
+    const session = new Session({ emit: () => {} });
+    await session.execute(`${PRE}velocity all create 1.0 4928 loop geom
+variable t atom 1.5
+fix 1 all langevin ${temp} 1.5 0.7 12345 scale 2 2.5 scale 3 0.4
+run 0
+`);
+    return Array.from(session.sys.state.f.subarray(0, 15));
+  };
+  it('match the per-atom formula with keyword scale and three masses', async () => {
+    const a = await forces('1.5'), b = await forces('v_t');
+    expect(a.every((v) => v !== 0)).toBe(true);
+    expect(a).toEqual(b);
+  });
+});

@@ -76,10 +76,12 @@ const SYSTEMS: Record<string, string> = {
   // neighbor nsq: the half list keeps a pair through an image by the parity of the atom IDs (neighborKernel.ts keepGhostPair)
   'neighbor nsq': 'units lj\natom_style atomic\nlattice fcc 0.8442\nregion box block 0 6 0 6 0 6\ncreate_box 1 box\ncreate_atoms 1 box\nmass 1 1.0\nvelocity all create 3.0 87287 loop geom\npair_style lj/cut 2.5\npair_coeff 1 1 1.0 1.0 2.5\nneighbor 0.3 nsq\n',
   '2d': 'units lj\ndimension 2\natom_style atomic\nlattice sq2 0.8442\nregion box block 0 20 0 20 -0.5 0.5\ncreate_box 1 box\ncreate_atoms 1 box\nmass 1 1.0\nvelocity all create 3.0 87287 loop geom\npair_style lj/cut 2.5\npair_coeff 1 1 1.0 1.0 2.5\nfix 2 all enforce2d\n',
-  // special bonds (cpu/neighborKernel.ts halfBinsPairsSpecial): weighted pairs, dropped pairs, and pairs kept for kspace
+  // special bonds (cpu/neighborKernel.ts specialPairs): weighted pairs, dropped pairs, and pairs kept for kspace
   'special bonds, weights 0 0.5 0.8': `${CHAINS}special_bonds lj 0.0 0.5 0.8\n`,
   'special bonds, weights 0 0 0 (pairs dropped)': `${CHAINS}special_bonds lj 0.0 0.0 0.0\n`,
   'special bonds with kspace (excluded pairs kept)': `${CHAINS.replace('atom_style      molecular', 'atom_style      full').replace('pair_style      lj/cut 2.5', 'pair_style      lj/cut/coul/long 2.5').replace('mol_chains.data', 'mol_chains_full.data').replace('replicate       4 4 4', 'replicate       2 2 2')}set type 1 charge 0.3\nset type 2 charge -0.3\nspecial_bonds lj/coul 0.0 0.0 0.0\nkspace_style ewald 1e-4\n`,
+  // dense bins (cpu/neighborKernel.ts HalfBins.geo: the rows are cut to each atom's cutoff) with special bonds
+  'special bonds, dense bins': 'units lj\natom_style bond\nlattice fcc 0.8442\nregion box block 0 5 0 5 0 5\ncreate_box 1 box bond/types 1 extra/bond/per/atom 12 extra/special/per/atom 200\ncreate_atoms 1 box\nmass 1 1.0\nvelocity all create 3.0 87287 loop geom\nbond_style harmonic\nbond_coeff 1 100.0 1.12\npair_style lj/cut 3.5\npair_coeff 1 1 1.0 1.0\ncreate_bonds many all all 1 1.0 1.2\nspecial_bonds lj 0.0 0.5 0.8\n',
 };
 
 const build = async (text: string, threads: number): Promise<{ sums: number[]; neighs: number }> => {

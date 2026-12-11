@@ -1,6 +1,7 @@
 import { Pair, PairParams, StyleError, mixDistance, mixEpsilon, type PairCompute, type StyleContext, pairCoeffArgs } from '../types';
 import { NEIGHMASK, SBBITS } from '../../neighbor';
 import { fmtCoeff, parseNum } from '../util';
+import { ROW_BLOCK, rowFilter } from '../rowFilter';
 
 /*
  * pair_style lj/cut cutoff — docs.lammps.org/pair_lj.html:
@@ -103,25 +104,40 @@ export class PairLJCut extends Pair {
 
   compute(pc: PairCompute): void {
     const list = pc.half!;
+    const ilo = list.ilo ?? 0, inum = list.inum;
+    let evdwl = 0;
+    // in blocks of rows (rowFilter.ts ROW_BLOCK), the energy carried from block to block: the same sum in the same order
+    for (let lo = ilo; lo < inum; lo += ROW_BLOCK) evdwl = this.computeRows(pc, lo, Math.min(inum, lo + ROW_BLOCK), evdwl);
+    pc.acc.evdwl += evdwl;
+    // the per-atom tallies in a pass of their own: a call left in the force loop slows it even when not taken
+    if (pc.eatom !== null || pc.vatom !== null) {
+      for (let lo = ilo; lo < inum; lo += ROW_BLOCK) this.tallyRows(pc, lo, Math.min(inum, lo + ROW_BLOCK));
+    }
+  }
+
+  /** The forces of the rows [ilo, ihi) of the half list; returns evdwl plus their energy. */
+  private computeRows(pc: PairCompute, ilo: number, ihi: number, evdwl: number): number {
+    const list = pc.half!;
     const { x, f, type } = pc;
     const nt = this.ntypes + 1;
     const { cutsq, lj1, lj2, lj3, lj4, offset } = this;
     const sLJ = pc.specialLJ;
-    const tally = pc.eatom !== null || pc.vatom !== null;
-    let evdwl = 0;
-    const nb = list.neighbors;
-    for (let i = list.ilo ?? 0; i < list.inum; i++) {
+    const nb = list.neighbors, first = list.firstneigh, num = list.numneigh;
+    const rf = rowFilter;
+    for (let i = ilo; i < ihi; i++) {
       const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
       const ti = type[i] * nt;
       let fxi = 0, fyi = 0, fzi = 0;
-      const k0 = list.firstneigh[i], k1 = k0 + list.numneigh[i];
-      for (let k = k0; k < k1; k++) {
-        const jj = nb[k];
+      const k0 = first[i];
+      // the entries within their type pair's cutoff, in list order (rowFilter.ts)
+      const n = rf.withinTyped(x, nb, k0, k0 + num[i], xi, yi, zi, type, ti, cutsq);
+      const kj = rf.jj, krsq = rf.rsq;
+      for (let q = 0; q < n; q++) {
+        const jj = kj[q];
         const j = jj & NEIGHMASK;
         const dx = xi - x[3 * j], dy = yi - x[3 * j + 1], dz = zi - x[3 * j + 2];
-        const rsq = dx * dx + dy * dy + dz * dz;
+        const rsq = krsq[q];
         const t = ti + type[j];
-        if (rsq >= cutsq[t]) continue;
         const factor = sLJ[jj >>> SBBITS];
         const r2inv = 1 / rsq;
         const r6inv = r2inv * r2inv * r2inv;
@@ -129,13 +145,39 @@ export class PairLJCut extends Pair {
         const fx = dx * fpair, fy = dy * fpair, fz = dz * fpair;
         fxi += fx; fyi += fy; fzi += fz;
         f[3 * j] -= fx; f[3 * j + 1] -= fy; f[3 * j + 2] -= fz;
-        const e = factor * (r6inv * (lj3[t] * r6inv - lj4[t]) - offset[t]);
-        evdwl += e;
-        if (tally) tallyAtom(pc, i, j, e, fpair, dx, dy, dz);
+        evdwl += factor * (r6inv * (lj3[t] * r6inv - lj4[t]) - offset[t]);
       }
       f[3 * i] += fxi; f[3 * i + 1] += fyi; f[3 * i + 2] += fzi;
     }
-    pc.acc.evdwl += evdwl;
+    return evdwl;
+  }
+
+  /** The per-atom energy and virial of the rows [ilo, ihi): the same pairs and values as computeRows, in its order. */
+  private tallyRows(pc: PairCompute, ilo: number, ihi: number): void {
+    const list = pc.half!;
+    const { x, type } = pc;
+    const nt = this.ntypes + 1;
+    const { cutsq, lj1, lj2, lj3, lj4, offset } = this;
+    const sLJ = pc.specialLJ;
+    const rf = rowFilter;
+    for (let i = ilo; i < ihi; i++) {
+      const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
+      const ti = type[i] * nt;
+      const k0 = list.firstneigh[i];
+      const n = rf.withinTyped(x, list.neighbors, k0, k0 + list.numneigh[i], xi, yi, zi, type, ti, cutsq);
+      for (let q = 0; q < n; q++) {
+        const jj = rf.jj[q];
+        const j = jj & NEIGHMASK;
+        const rsq = rf.rsq[q];
+        const t = ti + type[j];
+        const factor = sLJ[jj >>> SBBITS];
+        const r2inv = 1 / rsq;
+        const r6inv = r2inv * r2inv * r2inv;
+        const fpair = factor * r6inv * (lj1[t] * r6inv - lj2[t]) * r2inv;
+        const e = factor * (r6inv * (lj3[t] * r6inv - lj4[t]) - offset[t]);
+        tallyAtom(pc, i, j, e, fpair, xi - x[3 * j], yi - x[3 * j + 1], zi - x[3 * j + 2]);
+      }
+    }
   }
 
   single(_i: number, _j: number, itype: number, jtype: number, rsq: number, _fc: number, factorLJ: number) {

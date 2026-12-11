@@ -1146,12 +1146,14 @@ export const readData = (sys: System, text: string, opts: ReadDataOptions): void
         // As native LAMMPS does (src/atom.cpp data_vels at b332f28): blank and comment lines are skipped, a line has
         // exactly the style's values, and its atom ID is at most the largest one read
         const need = tri ? 10 : s.omega || s.angmom ? 7 : electron ? 5 : 4;
+        // the atoms do not change in this section: the largest ID once, not once per line (O(N^2) on large files)
+        const maxTag = maxAtomId(s);
         raw.forEach((l) => {
           const w = l.replace(/#.*/, '').trim() ? l.replace(/#.*/, '').trim().split(/\s+/) : [];
           if (!w.length) return;
           if (w.length !== need) throw new StyleError(`Incorrect format in Velocities section of data file: ${l.trim()}${errorUrl(2)}`);
           const tag = inumeric(w[0]) + (idBase || 0);
-          if (tag <= 0 || tag > maxAtomId(s)) throw new StyleError(`Invalid atom ID ${tag} in Velocities section of data file: ${l}`);
+          if (tag <= 0 || tag > maxTag) throw new StyleError(`Invalid atom ID ${tag} in Velocities section of data file: ${l}`);
           vel.set(tag, w.slice(1, need).map((x) => numeric(x)));
         });
         break;

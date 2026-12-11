@@ -2,7 +2,7 @@ import type { SimState } from './types';
 import type { Geometry } from './domain';
 import { nativeOrder, type SpecialList } from './atoms';
 import { StyleError, type BondedCopies } from './force/types';
-import { binBound, halfBinsPairs, halfBinsPairsSpecial, keepGhostPair, type HalfBins, type ListSegment, type NeighborThreads, type SpecialBins } from './cpu/neighborKernel';
+import { binBound, countOwners, halfBinsPairs, keepGhostPair, specialPairs, specialRange, type HalfBins, type ListSegment, type NeighborThreads, type SpecialBins } from './cpu/neighborKernel';
 import { gplHook } from './gplHooks';
 
 /*
@@ -951,11 +951,11 @@ export class Neighbor {
 
   /** The atom IDs of the owned and the ghost atoms in bin order (neighborKernel.ts HalfBins ltag, gtag). */
   private sTagL = new Int32Array(0);
-  /** buildList's bins that hold atoms, and the per-bin stamp that lists each bin once (binStampN: the last stamp). */
+  /** buildList's bins that hold atoms. */
   private sOcc = new Int32Array(0);
-  private sBinStamp = new Int32Array(0);
-  private binStampN = 0;
   private sTagG = new Int32Array(0);
+  /** SpecialBins.range of the last build. */
+  private sRange = new Int32Array(0);
 
   /** Shared-memory threads for the pair search of the common half list (set by the session with the pair threads). */
   listThreads: NeighborThreads | null = null;
@@ -1055,22 +1055,14 @@ export class Neighbor {
       binOf[k] = b;
       if (k < nlocal) bL[b + 1]++; else bG[b + 1]++;
     }
-    for (let b = 0; b < nbins; b++) { bL[b + 1] += bL[b]; bG[b + 1] += bG[b]; }
-    // the bins that hold atoms, ascending (each bin once, by a stamp of this build): the passes over bins below visit only
-    // these, since an empty bin adds nothing to any of them; a grid over a sparse system is mostly empty bins
-    if (this.sBinStamp.length < nbins) this.sBinStamp = new Int32Array(Math.max(nbins, 2 * this.sBinStamp.length));
-    const stampOf = this.sBinStamp;
-    if (this.binStampN >= 0x3fffffff) { stampOf.fill(0); this.binStampN = 0; }
-    const stamp = ++this.binStampN;
-    const occ = (this.sOcc = grownI32(this.sOcc, nall));
+    // the bins that hold atoms, ascending, found in the prefix sums: the passes over bins below visit only these, since
+    // an empty bin adds nothing to any of them; a grid over a sparse system is mostly empty bins
+    const occ = (this.sOcc = grownI32(this.sOcc, Math.min(nall, nbins)));
     let nocc = 0;
-    for (let k = 0; k < nall; k++) {
-      const b = binOf[k];
-      if (b < 0 || stampOf[b] === stamp) continue;
-      stampOf[b] = stamp;
-      occ[nocc++] = b;
+    for (let b = 0; b < nbins; b++) {
+      if (bL[b + 1] + bG[b + 1] > 0) occ[nocc++] = b;
+      bL[b + 1] += bL[b]; bG[b + 1] += bG[b];
     }
-    occ.subarray(0, nocc).sort();
     const lk = (this.sAtoms.length >= nlocal ? this.sAtoms : (this.sAtoms = new Int32Array(Math.max(nlocal, 2 * this.sAtoms.length))));
     const gk = (this.sAtomsG.length >= nghost ? this.sAtomsG : (this.sAtomsG = new Int32Array(Math.max(nghost, 2 * this.sAtomsG.length))));
     const lxs = (this.sBx.length >= 3 * nlocal ? this.sBx : (this.sBx = new Float64Array(Math.max(3 * nlocal, 2 * this.sBx.length))));
@@ -1202,8 +1194,15 @@ export class Neighbor {
     // order without the per-pair branches of the others
     // the threads' entries are segments of their arrays, which the counting sort below reads in place
     let segs: ListSegment[] | null = null;
+    let counted: Int32Array | null = null;
     if (!fullList && !exclude && !incl && !lr && unmirrored === null) {
       const B: HalfBins = { bL, bG, rLo, rHi, nrows, lk, lt, lxs, gk, gt, gxs, cutsq, nt, rule, delta, occ, nocc };
+      // dense bins (at least PRUNE_DENSITY atoms per bin that holds any): the kernel skips the bins of a row beyond each
+      // atom's cutoff; the margin covers the rounding of the bin bounds and of the binning
+      if (nall >= PRUNE_DENSITY * nocc) {
+        const cm = cmax * (1 + 1e-9) + 1e-9 * (Math.abs(x0) + Math.abs(x1) + Math.abs(y0) + Math.abs(y1) + Math.abs(z0) + Math.abs(z1));
+        B.geo = [x0 - sx * bx, y0 - sy * by, z0 - sz * bz, bx, by, bz, nbx, nby, cm];
+      }
       if (rule !== 0) {
         // the atom IDs in bin order (a ghost has its owner's ID)
         const ltag = (this.sTagL = grownI32(this.sTagL, nlocal)), gtag = (this.sTagG = grownI32(this.sTagG, nghost));
@@ -1211,21 +1210,21 @@ export class Neighbor {
         for (let q = 0; q < nghost; q++) gtag[q] = s.id[owner[gk[q]]];
         B.ltag = ltag; B.gtag = gtag;
       }
-      // with special bonds the kernel encodes each pair as encode() does
+      // with special bonds each entry is encoded as encode() does (specialPairs)
       const S: SpecialBins | null = special ? {
-        offset: special.offset, partner: special.partner, order: special.order, id, owner,
+        offset: special.offset, partner: special.partner, order: special.order, id, owner, x: xa,
+        range: specialRange(special.offset, special.partner, nlocal, (this.sRange = grownI32(this.sRange, 2 * nlocal))),
         lj: Float64Array.from(ss.lj), coul: Float64Array.from(ss.coul), keep: ss.keepExcluded,
         hx: per[0] ? hx : Infinity, hy: per[1] ? hy : Infinity, hz: per[2] ? hz : Infinity, sbbits: SBBITS,
       } : null;
       const binMax = binBound(B, nbins);
       const threaded = this.listThreads?.halfList(B, S, nbins, nlocal, binMax) ?? null;
       if (threaded) {
-        segs = threaded.segs; np = threaded.np;
+        segs = threaded.segs; np = threaded.np; counted = threaded.numneigh;
       } else {
         const out = new Int32Array(2);
         for (let b = 0; b < nbins;) {
-          if (S) halfBinsPairsSpecial(B, S, b, nbins, pa, pj, np, cap, binMax, out);
-          else halfBinsPairs(B, b, nbins, pa, pj, np, cap, binMax, out);
+          halfBinsPairs(B, b, nbins, pa, pj, np, cap, binMax, out);
           b = out[0]; np = out[1];
           if (b < nbins) {
             cap = Math.max(2 * cap, np + binMax);
@@ -1233,6 +1232,7 @@ export class Neighbor {
             const nj = new Int32Array(cap); nj.set(pj.subarray(0, np)); pj = nj;
           }
         }
+        if (S) np = specialPairs(S, pa, pj, 0, np);
       }
     } else for (let o = 0; o < nocc; o++) {
       const b = occ[o];
@@ -1345,8 +1345,9 @@ export class Neighbor {
 
     // counting sort of the entries into per-atom rows
     segs ??= [{ a: pa, j: pj, o: 0, n: np }];
-    const numneigh = new Int32Array(nlocal);
-    for (const { a, o, n } of segs) for (let e = o; e < o + n; e++) numneigh[a[e]]++;
+    // (the threads counted their entries)
+    const numneigh = counted ?? new Int32Array(nlocal);
+    if (!counted) for (const { a, o, n } of segs) countOwners(numneigh, a, o, o + n);
     const firstneigh = new Int32Array(nlocal + 1);
     for (let i = 0; i < nlocal; i++) firstneigh[i + 1] = firstneigh[i] + numneigh[i];
     const neighbors = new Int32Array(np);
@@ -1369,6 +1370,9 @@ const ANGSTROM_UNITS: Record<string, number> = { lj: 1.0, real: 1.0, metal: 1.0,
 /** Whether a ghost at offset (dx, dy, dz) from an owned atom belongs to its half list (the lower mirror keeps the pair). */
 const keepAbove = (dx: number, dy: number, dz: number): boolean =>
   !(dz < 0 || (dz === 0 && (dy < 0 || (dy === 0 && dx < 0))));
+
+/** HalfBins.geo is given when the bins that hold atoms hold at least this many on average. */
+const PRUNE_DENSITY = 4;
 
 const grownI32 = (a: Int32Array<ArrayBuffer>, n: number): Int32Array<ArrayBuffer> => (a.length >= n ? a : new Int32Array(Math.max(n, 2 * a.length)));
 

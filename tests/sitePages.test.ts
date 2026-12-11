@@ -16,8 +16,12 @@ const root = join(__dirname, '..');
 const k: Knowledge = buildKnowledge(readSources(root));
 const pages = sitePages(k);
 
-const meta = (html: string, attr: 'name' | 'property', key: string) =>
-  new RegExp(`<meta ${attr}="${key.replace(/[:]/g, '\\$&')}" content="([^"]*)">`).exec(html)?.[1];
+/** The content of `<meta {attr}="{key}" content="...">`, found by plain string search (no pattern built from input). */
+const meta = (html: string, attr: 'name' | 'property', key: string) => {
+  const open = `<meta ${attr}="${key}" content="`;
+  const at = html.indexOf(open);
+  return at === -1 ? undefined : html.slice(at + open.length, html.indexOf('"', at + open.length));
+};
 
 describe('static pages', () => {
   it('cover the features, the hub and every guide, each at its own path', () => {

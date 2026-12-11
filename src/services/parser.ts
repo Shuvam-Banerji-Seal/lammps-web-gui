@@ -420,7 +420,14 @@ export const parseDataFile = (data: string): MoleculeData => {
     const generalMatch = content.match(/^([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+(avec|bvec|cvec|abc\s+origin)$/);
     if (generalMatch) {
       const v: [number, number, number] = [parseFloat(generalMatch[1]), parseFloat(generalMatch[2]), parseFloat(generalMatch[3])];
-      if (v.every(Number.isFinite)) general[generalMatch[4].startsWith('abc') ? 'origin' : (generalMatch[4] as 'avec' | 'bvec' | 'cvec')] = v;
+      if (v.every(Number.isFinite)) {
+        // a fixed field per keyword (no property name taken from the file)
+        const key = generalMatch[4];
+        if (key === 'avec') general.avec = v;
+        else if (key === 'bvec') general.bvec = v;
+        else if (key === 'cvec') general.cvec = v;
+        else general.origin = v;
+      }
       continue;
     }
 

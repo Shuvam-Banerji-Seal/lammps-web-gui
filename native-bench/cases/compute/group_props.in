@@ -1,0 +1,30 @@
+# bench: compute com, gyration, temp/partial, temp/com on a group; group functions
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 5 0 5 0 5
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 3.0 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+region          half block INF 3.5 INF INF INF INF
+group           half region half
+compute         com half com
+compute         rg half gyration
+compute         tp all temp/partial 1 1 0
+compute         tc half temp/com
+variable        cnt equal count(half)
+variable        xc equal xcm(half,x)
+variable        keh equal ke(half)
+fix             1 all nve
+thermo_style    custom step temp pe c_com[1] c_com[2] c_com[3] c_rg c_tp c_tc v_cnt v_xc v_keh
+thermo_modify   format float %.15g
+thermo          10
+run             100

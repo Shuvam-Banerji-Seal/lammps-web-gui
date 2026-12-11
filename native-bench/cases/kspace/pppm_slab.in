@@ -1,0 +1,34 @@
+# bench: PPPM with kspace_modify slab 3.0 for a slab with vacuum (non-periodic z)
+# bench-packages: KSPACE
+units           metal
+atom_style      charge
+boundary        p p f
+lattice         fcc 5.64
+region          box block 0 3 0 3 0 3
+region          ions block 0 3 0 3 0.5 2.5
+create_box      2 box
+create_atoms    1 region ions
+lattice         fcc 5.64 origin 0.5 0.0 0.0
+create_atoms    2 region ions
+mass            1 22.99
+mass            2 35.45
+set             type 1 charge 1.0
+set             type 2 charge -1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 300.0 9182 loop geom
+velocity        all zero linear
+pair_style      lj/cut/coul/long 7.0
+pair_coeff      1 1 0.0100 2.35
+pair_coeff      2 2 0.0050 4.40
+pair_coeff      1 2 0.0070 3.00
+pair_modify     table 0
+kspace_style    pppm 1.0e-6
+kspace_modify   slab 3.0 gewald 0.35 mesh 24 24 72 order 5
+timestep        0.001
+fix             1 all nve
+thermo_style    custom step temp pe ecoul elong etotal press
+thermo_modify   format float %.15g
+thermo          10
+run             40

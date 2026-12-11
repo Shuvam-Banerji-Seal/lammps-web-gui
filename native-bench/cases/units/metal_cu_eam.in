@@ -1,0 +1,21 @@
+# bench: copper with eam (Cu_u3.eam), units metal, NVE
+# bench-potentials: Cu_u3.eam
+# bench-packages: MANYBODY
+units           metal
+atom_style      atomic
+lattice         fcc 3.615
+region          box block 0 4 0 4 0 4
+create_box      1 box
+create_atoms    1 box
+pair_style      eam
+pair_coeff      1 1 Cu_u3.eam
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 800.0 376847 loop geom
+timestep        0.002
+fix             1 all nve
+thermo_style    custom step temp pe ke etotal press pxx pyy pzz
+thermo_modify   format float %.15g
+thermo          10
+run             100

@@ -1,0 +1,26 @@
+# bench: compute rdf + msd + vacf through fix ave/time to files
+# bench-files: rdf.txt
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 5 0 5 0 5
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 3.0 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+compute         rdf all rdf 50
+compute         msd all msd
+compute         vacf all vacf
+fix             2 all ave/time 100 1 100 c_rdf[*] file rdf.txt mode vector format " %.15g"
+fix             1 all nve
+thermo_style    custom step temp pe c_msd[4] c_vacf[4]
+thermo_modify   format float %.15g
+thermo          10
+run             100

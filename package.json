@@ -23,6 +23,7 @@
     "build": "tsc && vite build && node mcp/build.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "bench": "node native-bench/runner/lammps-bench.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "audit": "npm audit --audit-level=high",

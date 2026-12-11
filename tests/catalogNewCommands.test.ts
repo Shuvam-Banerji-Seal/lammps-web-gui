@@ -75,6 +75,10 @@ const CASES: [string, string, string, string][] = [
   ['fix_wall_region', LJ, 'fix nve all nve\nregion inside block -1 7 -1 7 -1 7', ''],
   ['fix_viscosity', LJ, 'fix nve all nve', ''],
   ['fix_thermal_conductivity', LJ, 'fix nve all nve', ''],
+  ['compute_bond_local', MOLECULAR, 'create_bonds single/bond 1 1 2\nfix nve all nve', 'dump bl all local 5 bonds.local c_bondInfo[1] c_bondInfo[2]'],
+  ['compute_pair_local', LJ, 'fix nve all nve', 'dump pl all local 5 pairs.local c_pairInfo[1] c_pairInfo[2]'],
+  ['compute_temp_sphere', SPHERE, 'fix nve all nve/sphere', 'thermo_style custom step c_tempSphere'],
+  ['compute_erotate_sphere', SPHERE, 'fix nve all nve/sphere', 'thermo_style custom step c_erot'],
 ];
 
 const runScript = async (text: string) => {
@@ -120,5 +124,18 @@ describe('new Script Builder commands', () => {
     // molecule and type chunks take no bin arguments, whatever the bin fields still hold
     expect(b('compute_chunk_atom', { style: 'molecule', keywords: 'nchunk once' })).toBe('compute layers all chunk/atom molecule nchunk once');
     expect(b('compute_chunk_atom', { style: 'type', units: '' })).toBe('compute layers all chunk/atom type');
+    expect(b('compute_temp_sphere')).toBe('compute tempSphere all temp/sphere');
+    expect(b('compute_temp_sphere', { dof: 'rotate' })).toBe('compute tempSphere all temp/sphere dof rotate');
+    expect(b('compute_pair_local', { values: 'dist eng cutoff radius' })).toBe('compute pairInfo all pair/local dist eng cutoff radius');
+  });
+
+  it('the dump editor writes no attributes for an xyz dump, and offers yaml', async () => {
+    const b = (p: Record<string, string>) => COMMAND_BY_ID.dump_custom.build({ ...defaultParams(COMMAND_BY_ID.dump_custom), ...p })[0];
+    expect(b({ style: 'xyz', file: 'traj.xyz' })).toBe('dump traj all xyz 1000 traj.xyz');
+    expect(b({ style: 'yaml', file: 'traj.yaml' })).toBe('dump traj all yaml 1000 traj.yaml id type x y z vx vy vz');
+    for (const style of ['xyz', 'yaml']) {
+      await expect(runScript([LJ, b({ style, file: `t.${style}` }), 'fix nve all nve', 'run 10', ''].join('\n'))).resolves.toBeUndefined();
+    }
+    expect(matchLine(tokenizeLine('dump traj all yaml 1000 traj.yaml id type x y z'))?.def.id).toBe('dump_custom');
   });
 });

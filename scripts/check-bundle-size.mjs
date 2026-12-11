@@ -5,13 +5,15 @@
  * silent performance regressions from reaching main.
  *
  * Budgets (gzipped):
- *   initial JS <= 420 KB  (what index.html loads: entry + modulepreloads;
+ *   initial JS <= 411 KB  (what index.html loads: entry + modulepreloads;
  *                          three.js dominates; the structure viewer with its
  *                          colour maps, quality presets and scene effects; the
  *                          file parsers run in the parser worker and load on
  *                          the main thread only without one)
- *   lazy JS    <= 149 KB  (code-split modules and small workers, e.g. the
- *                          file parsers (the viewer's no-worker fallback, the
+ *   lazy JS    <= 158 KB  (code-split modules and small workers, e.g. the
+ *                          compiler helper with its CMake option tables, the
+ *                          file parsers with the dump yaml and cfg readers (the
+ *                          viewer's no-worker fallback, the
  *                          notebook's structure import), the
  *                          MD notebook UI with its structure import and example
  *                          notebooks and its run files (DCD and XTC frames
@@ -28,7 +30,7 @@
  *                          worker loads on first use, src/engine/lazyStyles.ts;
  *                          their total is reported, not capped, because a
  *                          script loads only the groups it names)
- *   any chunk  <= 300 KB  (currently the r3f/three vendor chunk; the engine
+ *   any chunk  <= 300 KB  (currently the three.js vendor chunk; the engine
  *                          worker has its own limit above)
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -38,8 +40,8 @@ import { gzipSync } from 'node:zlib';
 const DIST = new URL('../dist', import.meta.url).pathname;
 const ASSETS = join(DIST, 'assets');
 
-const INITIAL_BUDGET = 420 * 1024;
-const LAZY_BUDGET = 149 * 1024;
+const INITIAL_BUDGET = 411 * 1024;
+const LAZY_BUDGET = 158 * 1024;
 const CHUNK_BUDGET = 300 * 1024;
 const ENGINE_BUDGET = 400 * 1024;
 const ENGINE_LAZY_CHUNK_BUDGET = 60 * 1024;

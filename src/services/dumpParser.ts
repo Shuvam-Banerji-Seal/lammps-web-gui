@@ -4,6 +4,7 @@ import { inferBonds } from './bondInference';
 import { generalTriclinic, type GeneralTriclinic } from './generalTriclinic';
 import { atomicNumberByType } from './elementTypes';
 import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './parser';
+import { cfgToDumpText, isCfgDump, isYamlDump, yamlDumpToText } from './dumpFormats';
 
 /**
  * Parser for native LAMMPS dump trajectories (dump custom / dump atom text
@@ -56,6 +57,9 @@ import { looksReducedMasses, massesAreAmu, resolveElementFromMass } from './pars
  *  - Type labels (a non-numeric `type` column) number the types in the order
  *    of first appearance; the label names the type.
  *  - q / mol columns honored when present; arbitrary extra columns ignored.
+ *
+ *  - dump yaml and dump cfg (extended CFG) files are rewritten as this text
+ *    format first (src/services/dumpFormats.ts).
  *
  * Multi-frame: every block becomes a TrajectoryFrame; the FIRST frame
  * defines atoms/box (topology assumed stable), min/max/center span ALL frames
@@ -275,6 +279,9 @@ const rowToAtom = (
 
 export const parseDumpFile = (data: string): MoleculeData => {
   if (!data.trim()) throw new Error('Invalid LAMMPS dump: file is empty');
+  // dump yaml and dump cfg are read as the text dump they hold (dumpFormats.ts)
+  if (isYamlDump(data)) data = yamlDumpToText(data);
+  else if (isCfgDump(data)) data = cfgToDumpText(data);
 
   const lines = data.split('\n');
   const frames: ParsedFrame[] = [];

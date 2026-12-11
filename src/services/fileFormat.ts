@@ -66,6 +66,13 @@ export const detectFormatFromContent = (content: string): FileFormat => {
     }
   }
 
+  // LAMMPS dump yaml (one "---" document per snapshot with natoms and keywords) and dump cfg (extended CFG, AtomEye):
+  // read by the dump parser, which rewrites them as a text dump
+  if (lines[0].trim() === '---' && /^natoms:\s*\d+/m.test(content.slice(0, 4000)) && /^keywords:\s*\[/m.test(content.slice(0, 4000))) {
+    return 'lammpsdump';
+  }
+  if (/^Number of particles\s*=\s*\d+/.test(firstLine)) return 'lammpsdump';
+
   // LAMMPS dump: ITEM: blocks
   for (const line of lines.slice(0, 20)) {
     if (/^ITEM:\s+TIMESTEP/.test(line.trim())) return 'lammpsdump';

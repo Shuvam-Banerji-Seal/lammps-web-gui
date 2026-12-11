@@ -1258,12 +1258,17 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
     params: [
       str('id', 'Dump ID', 'traj'),
       str('group', 'Group', 'all'),
-      en('style', 'Style', ['custom', 'xyz', 'cfg', 'local'], 'custom'),
+      en('style', 'Style', ['custom', 'yaml', 'xyz', 'cfg', 'local'], 'custom'),
       num('n', 'Every N steps', '1000'),
       str('file', 'File pattern', 'traj.dump.*'),
-      str('fields', 'Fields', 'id type x y z vx vy vz'),
+      str('fields', 'Fields', 'id type x y z vx vy vz', 'not used by xyz; cfg needs mass type xs ys zs first'),
     ],
-    build: v => [line('dump', v.id, v.group, v.style, v.n, v.file, v.fields)],
+    // docs.lammps.org/dump.html: "dump ID group-ID style N file attribute1 attribute2 ..."; "attributes = list of
+    // attributes for a particular style" (custom, yaml, cfg and local take them, xyz takes none: LAMMPS stops with
+    // "Illegal dump xyz command" when an xyz dump is given attributes).
+    build: v => [v.style === 'xyz'
+      ? line('dump', v.id, v.group, v.style, v.n, v.file)
+      : line('dump', v.id, v.group, v.style, v.n, v.file, v.fields)],
   },
   {
     id: 'dump_modify',
@@ -1980,6 +1985,70 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
         bin && v.units ? line('units', v.units) : '',
         v.keywords)];
     },
+  },
+  {
+    id: 'compute_bond_local',
+    command: 'compute',
+    label: 'compute bond/local — length, energy and force of each bond',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_bond_local.html',
+    params: [
+      str('id', 'Compute ID', 'bondInfo'),
+      str('group', 'Group', 'all'),
+      str('values', 'Values', 'dist engpot force', 'dist dx dy dz engpot force fx fy fz engvib engrot engtrans omega velvib v_name'),
+    ],
+    // docs.lammps.org/compute_bond_local.html: "compute ID group-ID bond/local value1 value2 ... keyword args ...";
+    // "The value *dist* is the current length of the bond."; "The value *engpot* is the potential energy for the bond".
+    // Output with dump local (c_bondInfo[1] ...) or compute reduce.
+    build: v => [line('compute', v.id, v.group, 'bond/local', v.values)],
+  },
+  {
+    id: 'compute_pair_local',
+    command: 'compute',
+    label: 'compute pair/local — distance, energy and force of each pair',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_pair_local.html',
+    params: [
+      str('id', 'Compute ID', 'pairInfo'),
+      str('group', 'Group', 'all'),
+      str('values', 'Values', 'dist eng force', 'dist dx dy dz eng force fx fy fz p1 ... pN; then cutoff type|radius'),
+    ],
+    // docs.lammps.org/compute_pair_local.html: "compute ID group-ID pair/local value1 value2 ... keyword args ...";
+    // "The value *eng* is the interaction energy for the pair of atoms."; cutoff: "For the default setting of *type*,
+    // the pairwise cutoff defined by the pair_style command for the types of the two atoms is used."
+    build: v => [line('compute', v.id, v.group, 'pair/local', v.values)],
+  },
+  {
+    id: 'compute_temp_sphere',
+    command: 'compute',
+    label: 'compute temp/sphere — temperature of finite-size spheres',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_temp_sphere.html',
+    params: [
+      str('id', 'Compute ID', 'tempSphere'),
+      str('group', 'Group', 'all'),
+      en('dof', 'Degrees of freedom', ['', 'all', 'rotate'], '', 'all = translational and rotational, rotate = rotational only'),
+    ],
+    // docs.lammps.org/compute_temp_sphere.html: "compute ID group-ID temp/sphere keyword value ..."; "*dof* value =
+    // *all* or *rotate*"; "For 3d spherical particles, each has six degrees of freedom (three translational, three
+    // rotational)." Needs atom_style sphere (the angular velocity omega).
+    build: v => [v.dof ? line('compute', v.id, v.group, 'temp/sphere', 'dof', v.dof) : line('compute', v.id, v.group, 'temp/sphere')],
+  },
+  {
+    id: 'compute_erotate_sphere',
+    command: 'compute',
+    label: 'compute erotate/sphere — rotational energy of spheres',
+    section: 'output',
+    category: 'Computes',
+    doc: 'https://docs.lammps.org/compute_erotate_sphere.html',
+    params: [str('id', 'Compute ID', 'erot'), str('group', 'Group', 'all')],
+    // docs.lammps.org/compute_erotate_sphere.html: "compute ID group-ID erotate/sphere"; "The rotational energy is
+    // computed as 1/2 I omega^2, where I is the moment of inertia for a sphere and omega is the particle's angular
+    // velocity." Needs atom_style sphere.
+    build: v => [line('compute', v.id, v.group, 'erotate/sphere')],
   },
   {
     id: 'compute_msd_chunk',

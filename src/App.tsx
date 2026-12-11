@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import ViewerModule from './components/workbench/ViewerModule';
 import ScriptBuilder from './components/workbench/ScriptBuilder';
-import CompilerHelper from './components/workbench/CompilerHelper';
 import { FlaskConical, FileCode2, Hammer, Atom as AtomIcon, NotebookPen, Info, X, ExternalLink, HardDrive } from 'lucide-react';
 import { getThemeTokens, initialTheme, isDarkTheme, nextTheme, THEMES, THEME_STORAGE_KEY, themeColor, Theme } from './theme';
 import { browserStore } from './services/persistence';
@@ -10,6 +9,9 @@ import type { ViewerIncomingFile } from './components/workbench/ViewerModule';
 
 // The notebook carries the MD engine; load it only when it is opened.
 const Notebook = lazy(() => import('./components/workbench/Notebook'));
+// The compiler helper (its CMake option tables) is a tab people open rarely, so it loads on first use
+// and keeps the startup bundle under its budget.
+const CompilerHelper = lazy(() => import('./components/workbench/CompilerHelper'));
 // The browser-storage drawer, loaded when it is first opened.
 const StoragePanel = lazy(() => import('./components/workbench/StoragePanel'));
 
@@ -192,7 +194,11 @@ const App: React.FC = () => {
             onRunInNotebook={(script) => { setNotebookInbox(script); switchModule('notebook'); }}
             incoming={builderInbox} onIncomingTaken={() => setBuilderInbox(null)} />
         )}
-        {module === 'compiler' && <CompilerHelper theme={theme} />}
+        {module === 'compiler' && (
+          <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the compiler helper…</div>}>
+            <CompilerHelper theme={theme} />
+          </Suspense>
+        )}
         {module === 'viewer' && <ViewerModule theme={theme} onToggleTheme={cycleTheme}
           incomingFile={viewerInbox} onIncomingFileTaken={() => setViewerInbox(null)} />}
         {module === 'notebook' && (

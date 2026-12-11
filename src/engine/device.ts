@@ -18,8 +18,13 @@ const sharedMemoryAvailable = (): boolean =>
   && typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== 'undefined';
 
 export interface DeviceProfile {
-  /** navigator.hardwareConcurrency (at least 1). */
+  /** navigator.hardwareConcurrency (at least 1): what the browser reports, which privacy settings can lower. */
   cores: number;
+  /**
+   * Cores measured by running workers side by side (coreProbe.ts), when the browser reports fewer than 8;
+   * null when not measured. Never below `cores`.
+   */
+  measuredCores?: number | null;
   /** navigator.deviceMemory in GB (Chromium; rounded by the browser), or null. */
   memoryGB: number | null;
   workers: boolean;
@@ -31,8 +36,15 @@ export interface DeviceProfile {
 const nav = (): { hardwareConcurrency?: number; deviceMemory?: number; gpu?: unknown } =>
   (globalThis as { navigator?: { hardwareConcurrency?: number; deviceMemory?: number } }).navigator ?? {};
 
-export const probeDevice = async (): Promise<DeviceProfile> => {
+/** The cores the engine may use: the larger of the reported and the measured count. */
+export const usableCores = (d: Pick<DeviceProfile, 'cores' | 'measuredCores'>): number =>
+  Math.max(d.cores, d.measuredCores ?? 0);
+
+/** probeDevice without measuring the cores (the page side, and tests). measure adds coreProbe.ts's count. */
+export const probeDevice = async (measure?: (reported: number) => Promise<number | null>): Promise<DeviceProfile> => {
   const n = nav();
+  const cores = n.hardwareConcurrency && n.hardwareConcurrency > 0 ? n.hardwareConcurrency : 1;
+  const measuring = measure && typeof Worker !== 'undefined' ? measure(cores).catch(() => null) : null;
   let gpu: WebGpuAdapterInfo = { kind: 'none', name: '', compatibility: false, maxStorageBufferMB: 0 };
   if (n.gpu) {
     try {
@@ -41,8 +53,10 @@ export const probeDevice = async (): Promise<DeviceProfile> => {
       gpu = await webgpuAdapterInfo();
     } catch { /* no adapter */ }
   }
+  const measured = measuring ? await measuring : null;
   return {
-    cores: n.hardwareConcurrency && n.hardwareConcurrency > 0 ? n.hardwareConcurrency : 1,
+    cores,
+    measuredCores: measured !== null && measured > cores ? measured : null,
     memoryGB: typeof n.deviceMemory === 'number' && n.deviceMemory > 0 ? n.deviceMemory : null,
     workers: typeof Worker !== 'undefined',
     sharedMemory: sharedMemoryAvailable(),
@@ -51,15 +65,20 @@ export const probeDevice = async (): Promise<DeviceProfile> => {
 };
 
 /**
- * CPU threads for "Auto": half the logical cores, at most 8 (1 without Web Workers).
+ * CPU threads for "Auto": every usable core up to 4, then one core fewer (left to the page, the 3D view
+ * and the OS), at most 8; 1 without Web Workers.
  * Measured in Chromium (24 logical cores, cross-origin isolated, LJ melt, steps/s at 1/2/4/8/12/16
  * threads): 2048 atoms 373/437/491/499/384/306, 6912 atoms 117/153/149/152/134/119, 16384 atoms
- * 46/60/69/71/71/53, 42592 atoms 18/20/27/28/26/27. Throughput peaks at 4-8 threads and falls beyond
- * 8 (the threads' synchronisation and the serial force reduction grow with the thread count), and
- * half the cores leaves the rest to the page, the 3D view and the OS.
+ * 46/60/69/71/71/53, 42592 atoms 18/20/27/28/26/27: throughput peaks at 4-8 threads and falls beyond 8
+ * (the threads' synchronisation and the serial force reduction grow with the thread count). On small
+ * machines every core helps (4 cores, 2048 atoms: 632/830/901/906 steps/s at 1/2/3/4 threads), and the
+ * old rule of half the cores left a 2- or 4-core machine on 1 or 2 threads.
  */
-export const autoThreads = (d: Pick<DeviceProfile, 'cores' | 'workers'>): number =>
-  d.workers ? Math.max(1, Math.min(8, Math.floor(d.cores / 2))) : 1;
+export const autoThreads = (d: Pick<DeviceProfile, 'cores' | 'workers' | 'measuredCores'>): number => {
+  if (!d.workers) return 1;
+  const c = usableCores(d);
+  return Math.max(1, c <= 4 ? c : Math.min(8, c - 1));
+};
 
 export interface AutoPlan {
   backend: 'cpu' | 'webgpu';
@@ -78,16 +97,56 @@ export const autoPlan = (d: DeviceProfile): AutoPlan => {
   const gpuNote = d.gpu.kind === 'software'
     ? 'the only WebGPU adapter is a software one (slower than the CPU)'
     : 'no WebGPU adapter';
-  return { backend: 'cpu', threads, why: `${cpu} of ${d.cores} cores; ${gpuNote}` };
+  const c = usableCores(d);
+  return { backend: 'cpu', threads, why: `${cpu} of ${c} core${c === 1 ? '' : 's'}${c > d.cores ? ` (the browser reports ${d.cores})` : ''}; ${gpuNote}` };
+};
+
+/** What the page sees of the GPU when the engine has no hardware WebGPU adapter (see pageGpu). */
+export interface PageGpu {
+  /** The WebGL renderer string, e.g. "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 ...)", or ''. */
+  renderer: string;
+  /** navigator.gpu exists on the page. */
+  webgpu: boolean;
+}
+
+/** The page's GPU through WebGL (an OffscreenCanvas, so nothing is added to the document), or null. */
+export const pageGpu = (): PageGpu | null => {
+  try {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    const gl = new OffscreenCanvas(1, 1).getContext('webgl');
+    if (!gl) return null;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { renderer, webgpu: typeof navigator !== 'undefined' && 'gpu' in navigator };
+  } catch { return null; }
+};
+
+/** A software rasteriser, not a GPU. */
+const softwareRenderer = (r: string): boolean => /swiftshader|llvmpipe|softpipe|software|microsoft basic/i.test(r);
+
+/** The GPU's name from a WebGL renderer string ("ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x...) Direct3D11 ...)" → the middle part). */
+export const gpuName = (renderer: string): string => {
+  if (!/^ANGLE \(/.test(renderer)) return renderer.trim();
+  const part = renderer.slice(7).split(', ')[1] ?? renderer;
+  return part.replace(/\s*\(0x[0-9a-f]+\).*$/i, '').replace(/\s+(Direct3D|OpenGL|Vulkan|Metal)\b.*$/i, '').trim();
 };
 
 /** Short hints about what limits this device, for the monitor. */
-export const deviceHints = (d: DeviceProfile): string[] => {
+export const deviceHints = (d: DeviceProfile, page?: PageGpu | null): string[] => {
   const out: string[] = [];
+  const c = usableCores(d);
   if (!d.workers) out.push('Web Workers are unavailable: the engine runs on the page thread, on one core.');
-  else if (!d.sharedMemory) out.push('The page is not cross-origin isolated, so shared-memory threads are off: only plain lj/cut runs on several threads.');
-  if (d.cores <= 2) out.push(`This device reports ${d.cores} logical core${d.cores === 1 ? '' : 's'}: keep systems small (a few thousand atoms).`);
+  else if (!d.sharedMemory) out.push('The page is not cross-origin isolated, so shared-memory threads are off: only plain lj/cut runs on several threads. Reload the page once (a normal reload, not a hard one) to turn them on.');
+  if (c > d.cores) out.push(`The browser reports ${d.cores} logical core${d.cores === 1 ? '' : 's'}, but ${c} measured cores run side by side, so the engine uses up to ${c}.`);
+  else if (c <= 2) out.push(`This device reports ${c} logical core${c === 1 ? '' : 's'}: keep systems small (a few thousand atoms).`);
   if (d.memoryGB !== null && d.memoryGB <= 2) out.push(`This device reports about ${d.memoryGB} GB of memory: very large systems may not fit.`);
   if (d.gpu.kind === 'software') out.push('WebGPU is software-only here (SwiftShader); the CPU engine is faster, so Auto uses it.');
+  if (d.gpu.kind !== 'hardware' && page?.renderer && !softwareRenderer(page.renderer)) {
+    const name = gpuName(page.renderer);
+    out.push(`This computer has a GPU (${name}), but the browser does not offer it to the engine through WebGPU${page.webgpu ? ' (WebGPU is on for the page but gives the engine no hardware adapter)' : ''}, so the engine runs on the CPU. `
+      + 'WebGPU is on by default in Chrome and Edge on Windows, macOS and ChromeOS, and in Safari 26. On Linux, open chrome://flags, turn on "Unsafe WebGPU Support" and "Vulkan", and restart Chrome; '
+      + 'in Firefox, use version 141 or later on Windows, or set dom.webgpu.enabled in about:config. Check that hardware acceleration is on in the browser settings.');
+  }
   return out;
 };

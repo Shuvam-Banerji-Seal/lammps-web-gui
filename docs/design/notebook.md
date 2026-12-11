@@ -451,9 +451,21 @@ The backend `auto` (the default) calls `autoPlan()`:
 - otherwise the CPU. A software-only adapter (SwiftShader) is not used, because
   it is slower than the CPU engine.
 
-Auto's thread count (`autoThreads()`) is half the logical cores, at most 8,
-and 1 without Web Workers. The rule comes from browser measurements, recorded
-in `device.ts`: LJ melt, 24 logical cores, cross-origin isolated, steps/s at
+`navigator.hardwareConcurrency` is only a hint: privacy settings lower it on
+purpose (Brave reports a random number at or below the true count, Firefox with
+resistFingerprinting a fixed small number, Safari caps it). So when the browser
+reports fewer than 8 cores, `measureCores()` (`src/engine/coreProbe.ts`) runs
+3, 4, 6 and 8 plain workers side by side for 120 ms each and counts the cores
+whose workers keep at least 80% of one worker's rate alone. The usable cores
+(`usableCores()`) are the larger of the reported and the measured count; the
+Threads menu offers that many, and a thread count the user picks is never cut
+to the reported count.
+
+Auto's thread count (`autoThreads()`) is every usable core up to 4, then one
+core fewer (left to the page, the 3D view and the OS), at most 8; 1 without Web
+Workers. (It used to be half the cores, which left a 2- or 4-core machine on 1
+or 2 threads.) The rule comes from browser measurements, recorded in
+`device.ts`: LJ melt, 24 logical cores, cross-origin isolated, steps/s at
 1/2/4/8/12/16 threads:
 
 | atoms | 1 | 2 | 4 | 8 | 12 | 16 |
@@ -463,8 +475,11 @@ in `device.ts`: LJ melt, 24 logical cores, cross-origin isolated, steps/s at
 | 16,384 | 46 | 60 | 69 | 71 | 71 | 53 |
 | 42,592 | 18 | 20 | 27 | 28 | 26 | 27 |
 
-Throughput peaks at 4–8 threads and falls beyond 8, so the cap is 8. Half the
-cores leaves the rest to the page, the 3D view and the OS. The engine's
+Throughput peaks at 4–8 threads and falls beyond 8, so the cap is 8. On a
+4-core machine every core helps (2,048 atoms: 632/830/901/906 steps/s at 1/2/3/4
+threads). When the engine has no hardware WebGPU adapter but the page sees a
+GPU through WebGL, the monitor names that GPU and says how to turn WebGPU on in
+the browser. The engine's
 `ready` message carries the device profile, the plan and its reason (`why`),
 and the threads in use; the notebook shows them in the resource monitor.
 

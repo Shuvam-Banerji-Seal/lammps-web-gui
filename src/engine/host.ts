@@ -3,7 +3,8 @@ import { styleNames } from './styles';
 import { CpuForceBackend } from './cpu/forces';
 import { ParallelCpuForceBackend } from './cpu/parallel';
 import { SharedThreadsBackend, SharedPairThreads, sharedThreadsAvailable } from './cpu/pairThreads';
-import { probeDevice, autoPlan, autoThreads, type AutoPlan, type DeviceProfile } from './device';
+import { probeDevice, autoPlan, autoThreads, usableCores, type AutoPlan, type DeviceProfile } from './device';
+import { measureCores } from './coreProbe';
 import type { ForceBackend } from './types';
 import type { BackendChoice, FromEngine, ToEngine } from './protocol';
 import { normalizeFileName } from './fileName';
@@ -14,10 +15,17 @@ import { normalizeFileName } from './fileName';
  * thread when Workers are unavailable (tests, locked-down embeds).
  */
 
-const cores = (): number => {
+const reportedCores = (): number => {
   const n = (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator?.hardwareConcurrency;
   return n && n > 0 ? n : 1;
 };
+
+/**
+ * The most threads a backend takes: the usable cores (reported or measured, see device.ts), and never fewer
+ * than asked up to MAX_THREADS: the reported count is a hint that privacy settings lower, and a thread
+ * more than the cores only shares one, so the user's own choice stands.
+ */
+const MAX_THREADS = 64;
 
 const hasWorkers = (): boolean => typeof Worker !== 'undefined';
 
@@ -35,7 +43,8 @@ export class EngineHost {
 
   /** The device profile (probed once: the WebGPU adapter request is not free). */
   private async profile(): Promise<DeviceProfile> {
-    this.device ??= await probeDevice();
+    // the cores are measured where the engine runs (coreProbe.ts), when the browser reports fewer than 8
+    this.device ??= await probeDevice(measureCores);
     return this.device;
   }
 
@@ -54,8 +63,12 @@ export class EngineHost {
     }
   }
 
+  private cores(): number {
+    return this.device ? usableCores(this.device) : reportedCores();
+  }
+
   private cpuBackend(threads: number): ForceBackend {
-    const t = Math.max(1, Math.min(Math.floor(threads) || 1, cores()));
+    const t = Math.max(1, Math.min(Math.floor(threads) || 1, MAX_THREADS));
     this.threadsInUse = t <= 1 || !hasWorkers() ? 1 : t;
     // threads need (nested) Web Workers; with shared memory (a cross-origin isolated page) the
     // general engine runs its pair term on them, otherwise only plain lj/cut runs threaded
@@ -73,7 +86,7 @@ export class EngineHost {
     }
     if (threads <= 0) {
       threads = autoThreads(device);
-      this.plan ??= { backend: choice, threads, why: `${threads} CPU threads (half the ${device.cores} cores, at most 8)` };
+      this.plan ??= { backend: choice, threads, why: `${threads} CPU thread${threads === 1 ? '' : 's'} of ${usableCores(device)} cores` };
     }
     if (choice === 'webgpu') {
       try {
@@ -101,7 +114,7 @@ export class EngineHost {
    * which used to run on one thread under a GPU backend. With shared memory it now gets the pair threads.
    */
   private withFallbackThreads(gpu: ForceBackend, threads: number): ForceBackend {
-    const t = Math.max(1, Math.min(Math.floor(threads) || 1, cores()));
+    const t = Math.max(1, Math.min(Math.floor(threads) || 1, MAX_THREADS));
     this.threadsInUse = 1;
     if (t <= 1 || !hasWorkers() || !sharedThreadsAvailable()) return gpu;
     const pairThreads = new SharedPairThreads(t);
@@ -113,7 +126,7 @@ export class EngineHost {
   private ready(backend: ForceBackend, note?: string): void {
     const webgpuAvailable = typeof navigator !== 'undefined' && 'gpu' in navigator;
     this.post({
-      type: 'ready', backend: backend.label, kind: backend.kind, webgpuAvailable, cores: cores(), note,
+      type: 'ready', backend: backend.label, kind: backend.kind, webgpuAvailable, cores: this.cores(), note,
       device: this.device!, auto: this.plan, threads: this.threadsInUse, partitions: this.session?.partitions ?? 1,
       commands: [...SUPPORTED_COMMANDS], styles: styleNames(),
     });
@@ -155,7 +168,7 @@ export class EngineHost {
   }
 
   private async exec(id: number, text: string, firstLine: number): Promise<void> {
-    if (!this.session) await this.reset('cpu', 1, 0);
+    if (!this.session) await this.reset('auto', 0, 0);
     this.current = id;
     try {
       await this.session!.execute(text, firstLine);

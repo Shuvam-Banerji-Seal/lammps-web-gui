@@ -30,7 +30,7 @@ export type FromEngine =
     backend: string;
     kind: 'cpu' | 'webgpu';
     webgpuAvailable: boolean;
-    /** Logical cores the browser reports (navigator.hardwareConcurrency). */
+    /** Cores the engine may use: navigator.hardwareConcurrency, or more when measured (device.ts usableCores). */
     cores: number;
     /** What the engine found on this device (cores, memory, shared memory, WebGPU adapter). */
     device: DeviceProfile;

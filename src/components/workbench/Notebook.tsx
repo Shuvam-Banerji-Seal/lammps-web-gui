@@ -87,13 +87,17 @@ const RECORD_KEY = 'm3d.notebook.recordEvery';
 const RADIUS_KEY = 'm3d.notebook.atomRadius';
 const BOX_KEY = 'm3d.notebook.showBox';
 
-/** Logical cores the browser reports (at least 1). */
+/** Logical cores the browser reports (at least 1), until the engine says how many it can use. */
 const browserCores = (): number =>
   typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : 1;
 /** Threads 0 = Auto: the engine picks (engine/device.ts autoThreads, from measurements). */
 const AUTO_THREADS = 0;
+/**
+ * A saved thread count is kept as chosen (up to the engine's limit of 64): the browser's reported core
+ * count is a hint that privacy settings lower, so it is no ceiling.
+ */
 const reviveThreads = (raw: unknown): number | null =>
-  typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? Math.min(raw, browserCores()) : null;
+  typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? Math.min(raw, 64) : null;
 
 /** Partitions (replicas) of the session, as lammps -partition N: neb, temper, prd, tad and fix pimd use one per replica. */
 const MAX_PARTITIONS = 16;
@@ -558,13 +562,13 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
             ))}
         </div>
         <label className="flex items-center gap-1 text-xs"
-          title="CPU threads used for force computation (with the GPU: for the runs the GPU path cannot take). Your browser reports this many logical cores">
+          title="CPU threads used for force computation (with the GPU: for the runs the GPU path cannot take). The engine can use this many cores: what the browser reports, or more when it measures more">
           <span className={ct.muted}>Threads</span>
-          <select aria-label="CPU threads" value={threads === AUTO_THREADS ? AUTO_THREADS : Math.min(threads, cores)} disabled={busy}
+          <select aria-label="CPU threads" value={threads} disabled={busy}
             onChange={(e) => void changeBackend(backend, Number(e.target.value))}
             className={`min-h-6 rounded border px-1 py-0.5 text-xs ${ct.input}`}>
             <option value={AUTO_THREADS}>Auto{ready && threads === AUTO_THREADS ? ` (${ready.threads})` : ''}</option>
-            {Array.from({ length: cores }, (_, k) => k + 1).map((k) => (
+            {Array.from({ length: Math.max(cores, threads) }, (_, k) => k + 1).map((k) => (
               <option key={k} value={k}>{k}{k === cores ? ' (all)' : ''}</option>
             ))}
           </select>

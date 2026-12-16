@@ -1,12 +1,17 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import ViewerModule from './components/workbench/ViewerModule';
 import ScriptBuilder from './components/workbench/ScriptBuilder';
-import { FlaskConical, FileCode2, Hammer, Atom as AtomIcon, NotebookPen, Info, X, ExternalLink, HardDrive } from 'lucide-react';
+import { FlaskConical, FileCode2, Hammer, Atom as AtomIcon, NotebookPen, Info, X, ExternalLink, HardDrive, TestTubes } from 'lucide-react';
 import { getThemeTokens, initialTheme, isDarkTheme, nextTheme, THEMES, THEME_STORAGE_KEY, themeColor, Theme } from './theme';
 import { browserStore } from './services/persistence';
 import type { BuilderIncoming } from './lammps/notebookBridge';
 import type { ViewerIncomingFile } from './components/workbench/ViewerModule';
+import { ModuleActiveContext } from './components/workbench/moduleVisibility';
+import { ModuleErrorBoundary } from './components/ModuleErrorBoundary';
+import { moduleFromUrl, urlWithModule } from './services/deepLink';
 
+// The 3D viewer carries three.js and @react-three; load it only when it is opened, so the first paint of
+// the Script Builder does not wait for them.
+const ViewerModule = lazy(() => import('./components/workbench/ViewerModule'));
 // The notebook carries the MD engine; load it only when it is opened.
 const Notebook = lazy(() => import('./components/workbench/Notebook'));
 // The compiler helper (its CMake option tables) is a tab people open rarely, so it loads on first use
@@ -14,31 +19,37 @@ const Notebook = lazy(() => import('./components/workbench/Notebook'));
 const CompilerHelper = lazy(() => import('./components/workbench/CompilerHelper'));
 // The browser-storage drawer, loaded when it is first opened.
 const StoragePanel = lazy(() => import('./components/workbench/StoragePanel'));
+// Native Tests (comparison with the user's own LAMMPS builds) loads when its tab is opened.
+const NativeTests = lazy(() => import('./components/workbench/NativeTests'));
 
-type Module = 'builder' | 'compiler' | 'viewer' | 'notebook';
+type Module = 'builder' | 'compiler' | 'viewer' | 'notebook' | 'nativetest';
 
 const MODULES: { id: Module; label: string; icon: React.ReactNode; hint: string }[] = [
   { id: 'builder', label: 'Script Builder', icon: <FileCode2 size={15} />, hint: 'Build LAMMPS input scripts visually' },
   { id: 'compiler', label: 'Compiler Helper', icon: <Hammer size={15} />, hint: 'Generate clone + CMake build commands' },
   { id: 'viewer', label: 'Structure Viewer', icon: <AtomIcon size={15} />, hint: '3D visualization of LAMMPS/XYZ/PDB/CIF files' },
   { id: 'notebook', label: 'MD Notebook', icon: <NotebookPen size={15} />, hint: 'Run small LAMMPS-style simulations in the browser (WebGPU or CPU)' },
+  { id: 'nativetest', label: 'Native Tests', icon: <TestTubes size={15} />, hint: 'Compare the browser engine with your own LAMMPS builds (serial, MPI, OpenMP, GPU, KOKKOS)' },
 ];
 
 const MODULE_KEY = 'm3d.activeModule';
 const loadLastModule = (): Module => {
+  // the pairing link the native-test runner prints (#bench=...&token=...) opens Native Tests
+  if (typeof window !== 'undefined' && /(^#|&)bench=/.test(window.location.hash)) return 'nativetest';
   try {
     const v = localStorage.getItem(MODULE_KEY);
-    if (v === 'builder' || v === 'compiler' || v === 'viewer' || v === 'notebook') return v;
+    if (v === 'builder' || v === 'compiler' || v === 'viewer' || v === 'notebook' || v === 'nativetest') return v;
   } catch { /* storage unavailable */ }
   return 'builder';
 };
 
 /**
- * LAMMPS Web GUI — four modules:
+ * LAMMPS Web GUI — five modules:
  *  1. Script Builder (primary): visual LAMMPS input construction + flowchart
  *  2. Compiler Helper: package/accelerator selection → build commands
  *  3. Structure Viewer: the original 3D visualizer
  *  4. MD Notebook: runs a documented LAMMPS input subset in the browser
+ *  5. Native Tests: compares the browser engine with the user's own LAMMPS builds (native-bench/)
  *
  * Global light/dark theme (warm coffee-green dark) is owned here and passed
  * to every module so switching modules never loses your look. The active
@@ -47,7 +58,15 @@ const loadLastModule = (): Module => {
 const REPO_URL = 'https://github.com/Shuvam-Banerji-Seal/lammps-web-gui';
 
 const App: React.FC = () => {
-  const [module, setModule] = useState<Module>(loadLastModule);
+  const [module, setModule] = useState<Module>(() => {
+    const linked = moduleFromUrl(window.location, ['builder', 'compiler', 'viewer', 'notebook', 'nativetest']);
+    return linked ?? loadLastModule();
+  });
+  /** Modules opened at least once; the viewer and the notebook stay mounted after that. */
+  const [visited, setVisited] = useState<ReadonlySet<Module>>(() => new Set([module]));
+  useEffect(() => {
+    setVisited(prev => (prev.has(module) ? prev : new Set(prev).add(module)));
+  }, [module]);
   /** A script the Script Builder sent to the notebook, until the notebook places it. */
   const [notebookInbox, setNotebookInbox] = useState<string | null>(null);
   const [builderInbox, setBuilderInbox] = useState<BuilderIncoming | null>(null);
@@ -98,6 +117,8 @@ const App: React.FC = () => {
   const switchModule = (m: Module) => {
     setModule(m);
     try { localStorage.setItem(MODULE_KEY, m); } catch { /* non-fatal */ }
+    // keep the address in step, so a copied link opens the same module
+    try { window.history.replaceState(window.history.state, '', urlWithModule(window.location.href, m)); } catch { /* non-fatal */ }
   };
 
   const chooseTheme = useCallback((next: Theme) => {
@@ -125,7 +146,7 @@ const App: React.FC = () => {
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <FlaskConical size={18} aria-hidden="true" className={`shrink-0 ${ct.accentText}`} />
-            <h1 className="hidden truncate text-sm font-bold tracking-tight sm:inline">LAMMPS Web GUI</h1>
+            <h1 className="sr-only truncate text-sm font-bold tracking-tight sm:not-sr-only sm:inline">LAMMPS Web GUI</h1>
             {/*
               Author credit. LICENSE §3.2 requires a legible, permanently
               reachable attribution in any deployed build — do not remove,
@@ -190,23 +211,52 @@ const App: React.FC = () => {
 
       <main className="min-h-0 flex-1">
         {module === 'builder' && (
-          <ScriptBuilder theme={theme} onOpenViewer={() => switchModule('viewer')}
-            onRunInNotebook={(script) => { setNotebookInbox(script); switchModule('notebook'); }}
-            incoming={builderInbox} onIncomingTaken={() => setBuilderInbox(null)} />
+          <ModuleErrorBoundary name="The Script Builder">
+            <ScriptBuilder theme={theme} onOpenViewer={() => switchModule('viewer')}
+              onRunInNotebook={(script) => { setNotebookInbox(script); switchModule('notebook'); }}
+              incoming={builderInbox} onIncomingTaken={() => setBuilderInbox(null)} />
+          </ModuleErrorBoundary>
         )}
         {module === 'compiler' && (
-          <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the compiler helper…</div>}>
-            <CompilerHelper theme={theme} />
-          </Suspense>
+          <ModuleErrorBoundary name="The Compiler Helper">
+            <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the compiler helper…</div>}>
+              <CompilerHelper theme={theme} />
+            </Suspense>
+          </ModuleErrorBoundary>
         )}
-        {module === 'viewer' && <ViewerModule theme={theme} onToggleTheme={cycleTheme}
-          incomingFile={viewerInbox} onIncomingFileTaken={() => setViewerInbox(null)} />}
-        {module === 'notebook' && (
-          <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the notebook…</div>}>
-            <Notebook theme={theme} incoming={notebookInbox} onIncomingTaken={() => setNotebookInbox(null)}
-              onOpenInBuilder={(script) => { setBuilderInbox({ text: script, name: 'From MD Notebook' }); switchModule('builder'); }}
-              onOpenInViewer={(file) => { setViewerInbox(file); switchModule('viewer'); }} />
-          </Suspense>
+        {/* The viewer and the notebook stay mounted (hidden) once opened, so a running simulation, its
+            outputs and a loaded trajectory survive a switch to another module. */}
+        {(visited.has('viewer') || module === 'viewer') && (
+          <div className="h-full" hidden={module !== 'viewer'}>
+            <ModuleActiveContext.Provider value={module === 'viewer'}>
+              <ModuleErrorBoundary name="The Structure Viewer">
+                <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the 3D viewer…</div>}>
+                  <ViewerModule theme={theme} onToggleTheme={cycleTheme}
+                    incomingFile={viewerInbox} onIncomingFileTaken={() => setViewerInbox(null)} />
+                </Suspense>
+              </ModuleErrorBoundary>
+            </ModuleActiveContext.Provider>
+          </div>
+        )}
+        {(visited.has('notebook') || module === 'notebook') && (
+          <div className="h-full" hidden={module !== 'notebook'}>
+            <ModuleActiveContext.Provider value={module === 'notebook'}>
+              <ModuleErrorBoundary name="The MD Notebook">
+                <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the notebook…</div>}>
+                  <Notebook theme={theme} incoming={notebookInbox} onIncomingTaken={() => setNotebookInbox(null)}
+                    onOpenInBuilder={(script) => { setBuilderInbox({ text: script, name: 'From MD Notebook' }); switchModule('builder'); }}
+                    onOpenInViewer={(file) => { setViewerInbox(file); switchModule('viewer'); }} />
+                </Suspense>
+              </ModuleErrorBoundary>
+            </ModuleActiveContext.Provider>
+          </div>
+        )}
+        {module === 'nativetest' && (
+          <ModuleErrorBoundary name="Native Tests">
+            <Suspense fallback={<div className={`p-6 text-sm ${ct.muted}`}>Loading the native tests…</div>}>
+              <NativeTests theme={theme} />
+            </Suspense>
+          </ModuleErrorBoundary>
         )}
       </main>
 
@@ -271,6 +321,7 @@ const App: React.FC = () => {
 
             <div className="mt-4 grid gap-1.5">
               {[
+                { label: 'Guides and documentation', href: `${import.meta.env.BASE_URL}guides/` },
                 { label: 'Source repository', href: REPO_URL },
                 { label: 'Licence (educational / non-commercial)', href: `${REPO_URL}/blob/main/LICENSE` },
                 { label: 'Commercial licensing', href: `${REPO_URL}/blob/main/COMMERCIAL.md` },

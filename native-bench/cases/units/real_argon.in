@@ -1,0 +1,20 @@
+# bench: argon in units real, lj/cut, NVE
+units           real
+atom_style      atomic
+lattice         fcc 5.26
+region          box block 0 4 0 4 0 4
+create_box      1 box
+create_atoms    1 box
+mass            1 39.948
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 120.0 4928459 loop geom
+pair_style      lj/cut 10.0
+pair_coeff      1 1 0.2381 3.405
+timestep        2.0
+fix             1 all nve
+thermo_style    custom step temp pe ke etotal press vol
+thermo_modify   format float %.15g
+thermo          10
+run             100

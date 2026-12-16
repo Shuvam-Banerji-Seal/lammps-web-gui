@@ -56,8 +56,11 @@ interface ScriptBuilderProps {
   onIncomingTaken?: () => void;
 }
 
-let uidCounter = 1;
-const newUid = () => `step-${uidCounter++}`;
+/**
+ * Step ids must stay unique across reloads: stored steps keep theirs, so a counter that restarts at 1 would hand a
+ * new step the id of a stored one, and an edit or delete of one would hit both. freshUid mixes in the time.
+ */
+const newUid = freshUid;
 
 /** Merge a stored payload onto fresh defaults; drop unknown commands. */
 const reviveSteps = (raw: unknown): ScriptStep[] => {
@@ -265,8 +268,9 @@ const ScriptBuilder: React.FC<ScriptBuilderProps> = ({ theme, onOpenViewer, onRu
     setExporting(format);
     try {
       await downloadFlowchart(model, format, { theme: isDarkTheme(theme) ? 'dark' : 'light' });
-    } catch {
-      /* download failed — non-fatal */
+    } catch (e) {
+      // say so instead of doing nothing (setDropNote is the builder's one-line status banner)
+      setDropNote(`Could not export the flowchart as ${format.toUpperCase()}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setExporting(null);
     }
@@ -914,12 +918,14 @@ const ScriptBuilder: React.FC<ScriptBuilderProps> = ({ theme, onOpenViewer, onRu
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      // a modal dialog (About, browser storage, insert) owns its keys: Delete there must not remove a step
+      if (t?.closest?.('[aria-modal="true"]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
 
       if (mod && !e.shiftKey && k === 'z') { e.preventDefault(); undo(); return; }
       if ((mod && e.shiftKey && k === 'z') || (mod && k === 'y')) { e.preventDefault(); redo(); return; }
-      if (mod) return; // leave every other browser/OS chord alone
+      if (mod || e.altKey) return; // leave every other browser/OS chord alone (Alt+F opens a menu on Windows)
 
       if (e.key === 'Delete' && selectedUid) { e.preventDefault(); removeStepRef.current(selectedUid); return; }
       if (e.key === 'Escape') { setSelectedUid(null); setEdgeMenuIndex(null); closeInsertAt(); setTemplatesOpen(false); return; }
@@ -1024,6 +1030,7 @@ const ScriptBuilder: React.FC<ScriptBuilderProps> = ({ theme, onOpenViewer, onRu
               ref={searchRef}
               value={search}
               onChange={e => setSearch(e.target.value)}
+              aria-label="Search commands"
               placeholder={`Search ${addableCommands.length} commands… ( / )`}
               className={`w-full bg-transparent text-sm font-medium ${ct.text} placeholder:text-[#6f6353]/70 focus:outline-none`}
             />
@@ -1813,6 +1820,7 @@ const ScriptBuilder: React.FC<ScriptBuilderProps> = ({ theme, onOpenViewer, onRu
                 autoFocus
                 value={insertSearch}
                 onChange={e => setInsertSearch(e.target.value)}
+                aria-label="Filter commands"
                 placeholder="Filter commands…"
                 className={`w-full rounded border px-2 py-1.5 text-xs focus:outline-none ${ct.input}`}
               />

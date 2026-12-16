@@ -37,12 +37,18 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
  * Ignored while typing in inputs/textareas. Single-letter keys only fire
  * without modifier keys so browser shortcuts (Ctrl+R etc.) pass through.
  */
-export const useKeyboardShortcuts = (actions: ShortcutActionMap): void => {
+export const useKeyboardShortcuts = (actions: ShortcutActionMap, enabled = true): void => {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // off while the viewer is hidden behind another module, and while a modal dialog (About, browser
+      // storage) has the focus: Space or Delete there belongs to the dialog's buttons
+      if (!enabledRef.current) return;
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"]') !== null) return;
       if (isTypingTarget(e.target)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 

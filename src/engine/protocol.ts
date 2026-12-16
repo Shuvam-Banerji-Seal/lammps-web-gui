@@ -13,7 +13,8 @@ export type ToEngine =
    * Takes effect at the reset (the session's frames from then on).
    */
   /** partitions: replicas of the session, as lammps -partition N (neb, temper, prd, tad, fix pimd); 1 when absent. */
-  | { type: 'reset'; backend: BackendChoice; threads: number; frameEvery: number; frameVelocities?: boolean; partitions?: number }
+  /** partitionOutput: the other replicas' thermo rows and file writes are passed on too (each row carries its partition). */
+  | { type: 'reset'; backend: BackendChoice; threads: number; frameEvery: number; frameVelocities?: boolean; partitions?: number; partitionOutput?: boolean }
   /** Switches the force backend of the current session, keeping its system. */
   | { type: 'backend'; backend: BackendChoice; threads: number }
   /** Runs one cell's text in the current session. */

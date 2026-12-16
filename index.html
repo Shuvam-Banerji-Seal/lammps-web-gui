@@ -36,7 +36,10 @@
     <!-- Fonts — Inter + JetBrains Mono for better readability -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Loaded without blocking the first paint (the CSS falls back to system fonts until it arrives) -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 
     <!-- Icons / PWA-lite -->
     <link rel="icon" type="image/svg+xml" href="/lammps-web-gui/logo.svg" />
@@ -79,6 +82,15 @@
             "dump image rendering in the browser",
             "WebGPU and multi-threaded CPU force computation"
           ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://shuvam-banerji-seal.github.io/lammps-web-gui/#website",
+          "name": "LAMMPS Web GUI",
+          "url": "https://shuvam-banerji-seal.github.io/lammps-web-gui/",
+          "inLanguage": "en",
+          "description": "Run LAMMPS molecular dynamics in the browser, build and check LAMMPS input scripts, view trajectories in 3D and generate CMake build scripts.",
+          "publisher": { "@id": "https://shuvam-banerji-seal.github.io/#person" }
         },
         {
           "@type": "SoftwareSourceCode",
@@ -133,6 +145,15 @@
         <li>Compiler helper: CMake build scripts for LAMMPS packages and accelerators.</li>
         <li>3D viewer: LAMMPS data and dump files, XYZ, PDB and CIF, with trajectory playback and RDF/MSD analysis.</li>
       </ul>
+      <p>Guides:
+        <a href="/lammps-web-gui/run-lammps-online/">run LAMMPS online</a>,
+        <a href="/lammps-web-gui/lammps-input-script-generator/">LAMMPS input script generator</a>,
+        <a href="/lammps-web-gui/lammps-trajectory-viewer/">LAMMPS trajectory viewer</a>,
+        <a href="/lammps-web-gui/lammps-cmake-build/">build LAMMPS with CMake</a>,
+        <a href="/lammps-web-gui/lammps-supported-commands/">supported commands</a>,
+        <a href="/lammps-web-gui/lammps-examples/">example notebooks</a>,
+        <a href="/lammps-web-gui/faq/">FAQ</a> and
+        <a href="/lammps-web-gui/guides/">all guides</a>.</p>
       <p>Source code and documentation:
         <a href="https://github.com/Shuvam-Banerji-Seal/lammps-web-gui">github.com/Shuvam-Banerji-Seal/lammps-web-gui</a>.
         Not affiliated with or endorsed by the LAMMPS developers or Sandia National Laboratories.</p>

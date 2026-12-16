@@ -1,12 +1,13 @@
 import { newAccum, type Pair } from '../force/types';
 import type { NeighList } from '../neighbor';
 import type { TwoPassPair } from './threadedPairs';
+import type { BondedMessage, BondedWorker } from './bondedThreads';
 
 /** The style factories a worker builds its copy with (cpu/threadedPairFactories.ts: the tests run workers in-process with them). */
 export type PairFactories = Readonly<Record<string, () => Pair>>;
 /** Loads a style's factory on demand (cpu/threadedPairLoaders.ts: the pair worker loads only the styles it is sent). */
 export type PairLoader = (name: string, url?: string) => Promise<(() => Pair) | null>;
-import { halfBinsPairs, halfBinsPairsSpecial, type HalfBins } from './neighborKernel';
+import { countOwners, halfBinsPairs, specialPairs, type HalfBins } from './neighborKernel';
 import { PPPM_PARAMS, pppmField, pppmSpread, pppmWeights, readPppmParams, weightScratch } from '../force/kspace/pppmKernel';
 import { fftPassLines } from '../force/fft';
 
@@ -55,13 +56,17 @@ export type PairThreadMessage =
     type: 'nbuffers'; bL: SharedArrayBuffer; bG: SharedArrayBuffer; rLo: SharedArrayBuffer; rHi: SharedArrayBuffer;
     lk: SharedArrayBuffer; lt: SharedArrayBuffer; lxs: SharedArrayBuffer; gk: SharedArrayBuffer; gt: SharedArrayBuffer;
     gxs: SharedArrayBuffer; cutsq: SharedArrayBuffer; ltag: SharedArrayBuffer; gtag: SharedArrayBuffer; chunkBins: SharedArrayBuffer; chunkOut: SharedArrayBuffer;
-    spOffset: SharedArrayBuffer; spPartner: SharedArrayBuffer; spOrder: SharedArrayBuffer; id: SharedArrayBuffer; owner: SharedArrayBuffer;
+    spOffset: SharedArrayBuffer; spPartner: SharedArrayBuffer; spOrder: SharedArrayBuffer; spRange: SharedArrayBuffer; id: SharedArrayBuffer; owner: SharedArrayBuffer; nx: SharedArrayBuffer;
     pa: SharedArrayBuffer; pj: SharedArrayBuffer;
+    /** this worker's count of entries per owned atom */
+    cnt: SharedArrayBuffer;
   }
   | {
     type: 'neigh'; nrows: number; nt: number; nchunks: number; binMax: number;
     /** neighborKernel.ts HalfBins rule and delta (the IDs in bin order are the shared ltag and gtag) */
     rule: number; delta: number;
+    /** neighborKernel.ts HalfBins geo (null: no pruning) */
+    geo: number[] | null;
     /** a list with special bonds: the weights and the rest of neighborKernel.ts SpecialBins (the arrays are shared) */
     special: { lj: number[]; coul: number[]; keep: boolean; hx: number; hy: number; hz: number; sbbits: number } | null;
   }
@@ -79,7 +84,9 @@ export type PairThreadMessage =
   /** the shared arrays of the style in a pair slot whose own loops the threads share (Pair.threadKernel) */
   | { type: 'kbuffers'; slot: number; f64: SharedArrayBuffer[]; i32: SharedArrayBuffer[] }
   /** one such loop: items [0, n) in nchunks chunks claimed from NEXT, each run by the slot's copy of the style */
-  | { type: 'kernel'; slot: number; name: string; n: number; nchunks: number; args: number[] };
+  | { type: 'kernel'; slot: number; name: string; n: number; nchunks: number; args: number[] }
+  /** the bonded terms (cpu/bondedThreads.ts, loaded with the first such message) */
+  | BondedMessage;
 
 /** Atoms [lo, hi) of chunk c when n atoms are cut into nchunks chunks (PPPM's loops). */
 export const atomChunk = (n: number, nchunks: number, c: number): [number, number] => {
@@ -261,13 +268,27 @@ export class PairThreadWorker {
   private index = 0;
   /** the binned atoms of the current neighbor search, the chunk table and this worker's entry arrays */
   private bins: HalfBins | null = null;
-  private spArrays: { offset: Int32Array; partner: Int32Array; order: Int8Array; id: Int32Array; owner: Int32Array } | null = null;
+  private spArrays: { offset: Int32Array; partner: Int32Array; order: Int8Array; range: Int32Array; id: Int32Array; owner: Int32Array; x: Float64Array } | null = null;
   private chunkBins: Int32Array<ArrayBufferLike> = new Int32Array(0);
   private chunkOut: Int32Array<ArrayBufferLike> = new Int32Array(0);
   private pa: Int32Array<ArrayBufferLike> = new Int32Array(0);
   private pj: Int32Array<ArrayBufferLike> = new Int32Array(0);
+  private cnt: Int32Array<ArrayBufferLike> = new Int32Array(0);
+
+  /** the bonded terms' side (cpu/bondedThreads.ts), and the messages that came while it loads */
+  private bw: BondedWorker | null = null;
+  private bq: BondedMessage[] | null = null;
 
   handle(m: PairThreadMessage): void {
+    if (m.type === 'bonded') {
+      if (this.bw) this.bw.handle(m);
+      else if (this.bq) this.bq.push(m);
+      else {
+        this.bq = [m];
+        void import('./bondedThreads').then((b) => { this.bw = new b.BondedWorker(); for (const q of this.bq!) this.bw.handle(q); this.bq = null; });
+      }
+      return;
+    }
     if (m.type === 'init') {
       this.ctl = new Int32Array(m.ctl);
       this.index = m.index;
@@ -283,10 +304,10 @@ export class PairThreadWorker {
       };
       this.chunkBins = new Int32Array(m.chunkBins); this.chunkOut = new Int32Array(m.chunkOut);
       this.spArrays = {
-        offset: new Int32Array(m.spOffset), partner: new Int32Array(m.spPartner), order: new Int8Array(m.spOrder),
-        id: new Int32Array(m.id), owner: new Int32Array(m.owner),
+        offset: new Int32Array(m.spOffset), partner: new Int32Array(m.spPartner), order: new Int8Array(m.spOrder), range: new Int32Array(m.spRange),
+        id: new Int32Array(m.id), owner: new Int32Array(m.owner), x: new Float64Array(m.nx),
       };
-      this.pa = new Int32Array(m.pa); this.pj = new Int32Array(m.pj);
+      this.pa = new Int32Array(m.pa); this.pj = new Int32Array(m.pj); this.cnt = new Int32Array(m.cnt);
       return;
     }
     if (m.type === 'neigh') { this.neighbors_(m); return; }
@@ -456,16 +477,15 @@ export class PairThreadWorker {
   private neighbors_(m: Extract<PairThreadMessage, { type: 'neigh' }>): void {
     const ctl = this.ctl!;
     try {
-      const B = { ...this.bins!, nrows: m.nrows, nt: m.nt, rule: m.rule, delta: m.delta };
+      const B = { ...this.bins!, nrows: m.nrows, nt: m.nt, rule: m.rule, delta: m.delta, geo: m.geo ?? undefined };
       const sp = m.special ? { ...this.spArrays!, ...m.special, lj: Float64Array.from(m.special.lj), coul: Float64Array.from(m.special.coul) } : null;
-      const out = new Int32Array(2);
+      const out = new Int32Array(2), cnt = this.cnt.fill(0);
       let np = 0;
       for (;;) {
         const c = Atomics.add(ctl, NEXT, 1);
         if (c >= m.nchunks) break;
         const b1 = this.chunkBins[c + 1];
-        if (sp) halfBinsPairsSpecial(B, sp, this.chunkBins[c], b1, this.pa, this.pj, np, this.pa.length, m.binMax, out);
-        else halfBinsPairs(B, this.chunkBins[c], b1, this.pa, this.pj, np, this.pa.length, m.binMax, out);
+        halfBinsPairs(B, this.chunkBins[c], b1, this.pa, this.pj, np, this.pa.length, m.binMax, out);
         if (out[0] < b1) {
           // no room for this chunk: the engine thread searches it (its partial entries are dropped)
           this.chunkOut[3 * c] = NOT_DONE;
@@ -473,8 +493,11 @@ export class PairThreadWorker {
         }
         this.chunkOut[3 * c] = this.index;
         this.chunkOut[3 * c + 1] = np;
-        this.chunkOut[3 * c + 2] = out[1] - np;
-        np = out[1];
+        const end = sp ? specialPairs(sp, this.pa, this.pj, np, out[1]) : out[1];
+        this.chunkOut[3 * c + 2] = end - np;
+        // the entries per owned atom, counted while they are in this core's cache (Neighbor.buildList's CSR)
+        countOwners(cnt, this.pa, np, end);
+        np = end;
       }
     } catch {
       Atomics.add(ctl, FAILED, 1);

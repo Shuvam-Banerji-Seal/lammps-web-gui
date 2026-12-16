@@ -58,8 +58,10 @@ const PALETTES: Record<'dark' | 'light', Palette> = {
   },
 };
 
+// C0 control characters (a form feed in an imported line) are not allowed in XML: the SVG would not parse.
+// eslint-disable-next-line no-control-regex
 const esc = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const CARD_W = 460;
 const CARD_H = 64;
@@ -198,10 +200,12 @@ export const flowchartToPngBlob = async (
       img.onerror = () => reject(new Error('SVG rasterization failed'));
       img.src = url;
     });
-    const scale = 2;
+    // 2x, but no side over 32767 px (the Chrome and Firefox canvas limit) and no more than about 16.7 Mpx
+    // (iOS Safari): past those toBlob gives nothing, and a long imported script would export no PNG.
+    const scale = Math.min(2, 32767 / Math.max(w, h), Math.sqrt(16.7e6 / (w * h)));
     const canvas = document.createElement('canvas');
-    canvas.width = w * scale;
-    canvas.height = h * scale;
+    canvas.width = Math.max(1, Math.floor(w * scale));
+    canvas.height = Math.max(1, Math.floor(h * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.scale(scale, scale);

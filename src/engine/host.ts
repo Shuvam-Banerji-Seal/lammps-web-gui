@@ -51,7 +51,7 @@ export class EngineHost {
   constructor(private post: (msg: FromEngine, transfer?: Transferable[]) => void) {}
 
   async handle(msg: ToEngine): Promise<void> {
-    if (msg.type === 'reset') return this.reset(msg.backend, msg.threads, msg.frameEvery, msg.frameVelocities ?? false, msg.partitions ?? 1);
+    if (msg.type === 'reset') return this.reset(msg.backend, msg.threads, msg.frameEvery, msg.frameVelocities ?? false, msg.partitions ?? 1, msg.partitionOutput ?? false);
     if (msg.type === 'backend') return this.switchBackend(msg.backend, msg.threads);
     if (msg.type === 'cancel') { this.session?.cancel(); return; }
     if (msg.type === 'exec') return this.exec(msg.id, msg.text, msg.firstLine);
@@ -132,7 +132,7 @@ export class EngineHost {
     });
   }
 
-  private async reset(choice: BackendChoice, threads: number, frameEvery: number, frameVelocities = false, partitions = 1): Promise<void> {
+  private async reset(choice: BackendChoice, threads: number, frameEvery: number, frameVelocities = false, partitions = 1, partitionOutput = false): Promise<void> {
     this.backend?.dispose();
     this.frameEvery = frameEvery;
     this.frameVelocities = frameVelocities;
@@ -153,6 +153,7 @@ export class EngineHost {
       writeFile: (name, text, append, at) => this.post({ type: 'file', id: this.current, name, text, append, ...(at === undefined ? {} : { at }) }),
     }, backend, this.frameEvery, partitions);
     this.session.setFrameVelocities(this.frameVelocities);
+    this.session.recordPartitionOutput = partitionOutput;
     for (const [name, text] of this.files) this.session.addFile(name, text);
     this.ready(backend, note);
   }

@@ -89,12 +89,24 @@ describe('statement splitting follows Commands_parse.html', () => {
   });
 });
 
-// The official LAMMPS example inputs are GPL-2.0, so they are not in this
-// repo; point LAMMPS_CORPUS_DIR at a folder of *.in files to run this check.
-const CORPUS = process.env.LAMMPS_CORPUS_DIR ?? '';
-const corpusFiles = CORPUS && existsSync(CORPUS) ? readdirSync(CORPUS).filter((f) => f.endsWith('.in')) : [];
+// The official LAMMPS example inputs (GPL-2.0) are kept unmodified in third_party/lammps/examples (see
+// third_party/lammps/README.md): every in.* file there is checked. LAMMPS_CORPUS_DIR can point at another folder of
+// *.in files instead.
+const EXAMPLES = join(__dirname, '..', 'third_party', 'lammps', 'examples');
+// COUPLE/lammps_spparks/in.spparks is the input of SPPARKS (the kinetic Monte Carlo code that example couples to), not
+// a LAMMPS script: its "create_box box" is SPPARKS syntax.
+const NOT_LAMMPS = new Set(['COUPLE/lammps_spparks/in.spparks']);
+const exampleInputs = (dir: string, rel = ''): string[] =>
+  readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) return exampleInputs(dir, r);
+    return e.isFile() && e.name.startsWith('in.') && !NOT_LAMMPS.has(r) ? [r] : [];
+  });
+const CORPUS = process.env.LAMMPS_CORPUS_DIR ?? (existsSync(EXAMPLES) ? EXAMPLES : '');
+const corpusFiles = !CORPUS || !existsSync(CORPUS) ? []
+  : process.env.LAMMPS_CORPUS_DIR ? readdirSync(CORPUS).filter((f) => f.endsWith('.in')) : exampleInputs(CORPUS);
 
-describe.skipIf(corpusFiles.length === 0)('official example scripts round-trip (LAMMPS_CORPUS_DIR)', () => {
+describe.skipIf(corpusFiles.length === 0)('official example scripts round-trip (third_party/lammps/examples)', () => {
   it('no statement changes on import -> generate', () => {
     const changed: string[] = [];
     let total = 0;
@@ -107,6 +119,7 @@ describe.skipIf(corpusFiles.length === 0)('official example scripts round-trip (
       for (const s of before) if (!afterSet.has(s)) changed.push(`${f}: ${s}`);
     }
     expect(total).toBeGreaterThan(300);
+    if (!process.env.LAMMPS_CORPUS_DIR) expect(corpusFiles.length).toBeGreaterThan(800);
     expect(changed).toEqual([]);
   });
 });

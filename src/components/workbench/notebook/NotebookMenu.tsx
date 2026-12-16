@@ -10,6 +10,7 @@ import {
   type ImportResult, type OutputTable,
 } from './notebookFile';
 import type { Cell } from './cells';
+import { useModuleActiveRef } from '../moduleVisibility';
 
 /** The cell output the menu saves with a notebook (the notebook's per-cell run state has this shape). */
 export interface RunOutput {
@@ -187,9 +188,11 @@ const NotebookMenu: React.FC<NotebookMenuProps> = ({ theme, btn, session, inputF
     if (await session.save()) say(`Saved "${session.name}".`);
   };
 
-  /** Ctrl/Cmd+S saves and Ctrl/Cmd+O opens, anywhere in the page while the notebook is mounted. */
+  /** Ctrl/Cmd+S saves and Ctrl/Cmd+O opens, anywhere in the page while the notebook is on screen. */
+  const moduleActiveRef = useModuleActiveRef();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!moduleActiveRef.current) return; // kept mounted behind another module: the keys are not ours
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 's' && !e.shiftKey) {

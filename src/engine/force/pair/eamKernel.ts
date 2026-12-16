@@ -1,5 +1,6 @@
 import { Pair, StyleError, type PairCompute } from '../types';
 import { NEIGHMASK } from '../../neighbor';
+import { rowFilter } from '../rowFilter';
 
 /*
  * The two loops of pair eam, eam/alloy and eam/fs on a shared table grid (eam.ts), kept apart from the potential files
@@ -24,8 +25,6 @@ export interface EAMKernelTables {
   readonly gTab: readonly (EAMKernelSpline | null)[];
 }
 
-const NONE = new Float64Array(0);
-
 /**
  * The grid of the density and r*phi tables (eam.ts puts every table of a style on one grid, as native does), or null when
  * the style has no tables (types without a table pair, e.g. NULL elements under pair hybrid, have no list entries).
@@ -35,7 +34,27 @@ export const eamGrid = (t: EAMKernelTables): { nr: number; rdr: number } | null 
   return null;
 };
 
-const coefs = (tabs: readonly (EAMKernelSpline | null)[]): Float64Array[] => tabs.map((sp) => sp?.coef ?? NONE);
+/**
+ * A set of tables (rhoTab or gTab) laid end to end in one array, with the start of each type pair's table: the same
+ * coefficients, read by the loops from one typed array instead of a different one per pair (a load and its checks on
+ * every pair). Kept per set while the set holds the same tables (eam.ts makes a table's coefficients once).
+ */
+interface FlatTables { readonly tabs: (Float64Array | null)[]; readonly c: Float64Array; readonly off: Int32Array }
+const flatCache = new WeakMap<readonly (EAMKernelSpline | null)[], FlatTables>();
+const flat = (set: readonly (EAMKernelSpline | null)[]): FlatTables => {
+  const held = flatCache.get(set);
+  if (held && held.tabs.length === set.length && held.tabs.every((c, k) => c === (set[k]?.coef ?? null))) return held;
+  const tabs = set.map((sp) => sp?.coef ?? null);
+  const at = new Map<Float64Array, number>();
+  let n = 0;
+  for (const c of tabs) if (c && !at.has(c)) { at.set(c, n); n += c.length; }
+  const c = new Float64Array(n);
+  for (const [t, o] of at) c.set(t, o);
+  const off = new Int32Array(tabs.map((t) => (t ? at.get(t)! : 0)));
+  const made = { tabs, c, off };
+  flatCache.set(set, made);
+  return made;
+};
 
 /**
  * The densities the half-list rows [ilo, inum) add (native's first loop): each pair within the cutoff adds to both of
@@ -47,33 +66,34 @@ export const eamDensities = (t: EAMKernelTables, name: string, pc: PairCompute, 
   const grid = eamGrid(t);
   if (!grid) return;
   const { nr, rdr } = grid;
+  const nr1 = nr - 1;
   const { x, type } = pc;
   const nt = t.ntypes + 1;
   const cutsq = t.cutsq;
-  const rhoC = coefs(t.rhoTab);
+  const { c: rc, off: roff } = flat(t.rhoTab);
   const first = half.firstneigh, num = half.numneigh, nbr = half.neighbors;
+  const rf = rowFilter;
   for (let i = half.ilo ?? 0; i < half.inum; i++) {
     const xi = x[3 * i], yi = x[3 * i + 1], zi = x[3 * i + 2];
     const itype = type[i];
     const ti = itype * nt;
     let rhotmp = rho[i];
-    const k1 = first[i] + num[i];
-    for (let k = first[i]; k < k1; k++) {
-      const j = nbr[k] & NEIGHMASK;
-      const delx = xi - x[3 * j], dely = yi - x[3 * j + 1], delz = zi - x[3 * j + 2];
-      const rsq = delx * delx + dely * dely + delz * delz;
+    // the entries within the cutoff, in list order (rowFilter.ts)
+    const n = rf.withinTyped(x, nbr, first[i], first[i] + num[i], xi, yi, zi, type, ti, cutsq);
+    const kj = rf.jj, krsq = rf.rsq;
+    for (let q = 0; q < n; q++) {
+      const j = kj[q] & NEIGHMASK;
       const jtype = type[j];
-      if (rsq >= cutsq[ti + jtype]) continue;
-      let p = Math.sqrt(rsq) * rdr + 1.0;
-      let m = Math.trunc(p);
-      if (m > nr - 1) m = nr - 1;
+      let p = Math.sqrt(krsq[q]) * rdr + 1.0;
+      // (int) p: p is positive and far below 2^31 within the cutoff
+      let m = p | 0;
+      if (m > nr1) m = nr1;
       p -= m;
       if (p > 1.0) p = 1.0;
-      const o = 7 * (m - 1);
-      let c = rhoC[ti + jtype];
-      rhotmp += ((c[o + 3] * p + c[o + 4]) * p + c[o + 5]) * p + c[o + 6];
-      c = rhoC[jtype * nt + itype];
-      rho[j] += ((c[o + 3] * p + c[o + 4]) * p + c[o + 5]) * p + c[o + 6];
+      let o = roff[ti + jtype] + 7 * (m - 1);
+      rhotmp += ((rc[o + 3] * p + rc[o + 4]) * p + rc[o + 5]) * p + rc[o + 6];
+      o = roff[jtype * nt + itype] + 7 * (m - 1);
+      rho[j] += ((rc[o + 3] * p + rc[o + 4]) * p + rc[o + 5]) * p + rc[o + 6];
     }
     rho[i] = rhotmp;
   }
@@ -86,11 +106,13 @@ export const eamForces = (t: EAMKernelTables, name: string, pc: PairCompute, fp:
   const grid = eamGrid(t);
   if (!grid) return;
   const { nr, rdr } = grid;
+  const nr1 = nr - 1;
   const { x, f, type } = pc;
   const nt = t.ntypes + 1;
   const cutsq = t.cutsq, scale = t.scale;
-  const rhoC = coefs(t.rhoTab), z2C = coefs(t.gTab);
+  const { c: rc, off: roff } = flat(t.rhoTab), { c: zc, off: zoff } = flat(t.gTab);
   const first = half.firstneigh, num = half.numneigh, nbr = half.neighbors;
+  const rf = rowFilter;
   const eatom = pc.eatom, vatom = pc.vatom;
   let evdwl = 0;
   for (let i = half.ilo ?? 0; i < half.inum; i++) {
@@ -99,28 +121,27 @@ export const eamForces = (t: EAMKernelTables, name: string, pc: PairCompute, fp:
     const ti = itype * nt;
     let fxtmp = f[3 * i], fytmp = f[3 * i + 1], fztmp = f[3 * i + 2];
     const fptmp = fp[i];
-    const k1 = first[i] + num[i];
-    for (let k = first[i]; k < k1; k++) {
-      const j = nbr[k] & NEIGHMASK;
+    const n = rf.withinTyped(x, nbr, first[i], first[i] + num[i], xi, yi, zi, type, ti, cutsq);
+    const kj = rf.jj, krsq = rf.rsq;
+    for (let q = 0; q < n; q++) {
+      const j = kj[q] & NEIGHMASK;
       const delx = xi - x[3 * j], dely = yi - x[3 * j + 1], delz = zi - x[3 * j + 2];
-      const rsq = delx * delx + dely * dely + delz * delz;
       const jtype = type[j];
-      if (rsq >= cutsq[ti + jtype]) continue;
-      const r = Math.sqrt(rsq);
+      const r = Math.sqrt(krsq[q]);
       let p = r * rdr + 1.0;
-      let m = Math.trunc(p);
-      if (m > nr - 1) m = nr - 1;
+      let m = p | 0;
+      if (m > nr1) m = nr1;
       p -= m;
       if (p > 1.0) p = 1.0;
       const o = 7 * (m - 1);
       // rhoip: the derivative of the density at j due to i; rhojp: at i due to j
-      let c = rhoC[jtype * nt + itype];
-      const rhoip = (c[o] * p + c[o + 1]) * p + c[o + 2];
-      c = rhoC[ti + jtype];
-      const rhojp = (c[o] * p + c[o + 1]) * p + c[o + 2];
-      c = z2C[ti + jtype];
-      const z2p = (c[o] * p + c[o + 1]) * p + c[o + 2];
-      const z2 = ((c[o + 3] * p + c[o + 4]) * p + c[o + 5]) * p + c[o + 6];
+      let c = roff[jtype * nt + itype] + o;
+      const rhoip = (rc[c] * p + rc[c + 1]) * p + rc[c + 2];
+      c = roff[ti + jtype] + o;
+      const rhojp = (rc[c] * p + rc[c + 1]) * p + rc[c + 2];
+      c = zoff[ti + jtype] + o;
+      const z2p = (zc[c] * p + zc[c + 1]) * p + zc[c + 2];
+      const z2 = ((zc[c + 3] * p + zc[c + 4]) * p + zc[c + 5]) * p + zc[c + 6];
       const recip = 1.0 / r;
       const phi = z2 * recip;
       const phip = z2p * recip - phi * recip;

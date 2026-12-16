@@ -1,0 +1,28 @@
+# bench: dump custom, dump atom and dump xyz trajectories
+# bench-files: traj.xyz
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 5 0 5 0 5
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+velocity        all create 3.0 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+dump            d1 all custom 25 bench_custom.dump id type xu yu zu vx vy vz fx fy fz
+dump_modify     d1 sort id format float %.17g
+dump            d2 all atom 25 bench_atom.dump
+dump_modify     d2 sort id
+dump            d3 all xyz 50 traj.xyz
+dump_modify     d3 sort id
+fix             1 all nve
+thermo_style    custom step temp pe ke etotal press
+thermo_modify   format float %.15g
+thermo          10
+run             100

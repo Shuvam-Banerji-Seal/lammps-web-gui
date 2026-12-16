@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex } from './scripts/potential-index.mjs';
+import { suiteJson } from './native-bench/lib/files.mjs';
 
 /**
  * Chunk names of engine code (src/engine, and the GPL-2.0 ports in src/engine-gpl): in the engine worker build, the lazily loaded style registries
@@ -50,8 +51,30 @@ const potentialLibrary = (): Plugin => {
   };
 };
 
+/**
+ * Ships the Native Test suite (native-bench/cases: the case inputs and the files they read) as one JSON asset,
+ * dist/native-bench/suite.json, that the Native Tests module fetches when it opens: the case texts are data, not
+ * code, so they stay out of the JS bundles. The dev server answers the same path from disk.
+ */
+const nativeBenchSuite = (): Plugin => {
+  const dir = fileURLToPath(new URL('./native-bench/cases', import.meta.url));
+  return {
+    name: 'native-bench-suite',
+    generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }) {
+      this.emitFile({ type: 'asset', fileName: 'native-bench/suite.json', source: JSON.stringify(suiteJson(dir)) });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || !/\/native-bench\/suite\.json(\?|$)/.test(req.url)) { next(); return; }
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(suiteJson(dir)));
+      });
+    },
+  };
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), potentialLibrary()],
+  plugins: [react(), tailwindcss(), potentialLibrary(), nativeBenchSuite()],
   base: process.env.NODE_ENV === 'production'
     ? '/lammps-web-gui/'   // GitHub Pages project path
     : '/',                         // local dev

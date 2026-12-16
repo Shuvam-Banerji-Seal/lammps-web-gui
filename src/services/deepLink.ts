@@ -9,6 +9,7 @@ const ALIASES: Record<string, string> = {
   compiler: 'compiler', 'compiler-helper': 'compiler', cmake: 'compiler',
   viewer: 'viewer', 'structure-viewer': 'viewer', view: 'viewer',
   notebook: 'notebook', 'md-notebook': 'notebook', run: 'notebook',
+  nativetest: 'nativetest', 'native-tests': 'nativetest',
 };
 
 export const MODULE_PARAM = 'module';

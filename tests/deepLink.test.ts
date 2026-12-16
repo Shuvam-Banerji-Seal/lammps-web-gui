@@ -14,6 +14,7 @@ describe('moduleFromUrl', () => {
     expect(at('?module=Script-Builder')).toBe('builder');
     expect(at('?module=cmake')).toBe('compiler');
     expect(at('?module=view')).toBe('viewer');
+    expect(moduleFromUrl({ search: '?module=native-tests' }, [...known, 'nativetest'] as const)).toBe('nativetest');
   });
   it('ignores unknown modules and modules this build does not have', () => {
     expect(at('?module=nope')).toBeNull();

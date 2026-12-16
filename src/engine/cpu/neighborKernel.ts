@@ -4,7 +4,9 @@
  * (pairThreads.ts, pairThreadsCore.ts), which run it on ranges of bins. The order of the entries is buildList's: for
  * each bin and each of its rows (the bin itself first), each owned atom of the bin with the owned atoms of the row
  * (later ones in its own bin) and then the ghosts of the row, then each ghost of the bin with the owned atoms of the
- * row. An owned pair is kept by the lower index, a ghost when it lies above the owned atom.
+ * row. An owned pair is kept by the lower index, a ghost when it lies above the owned atom. Skipping candidates that
+ * cannot be within the cutoff (HalfBins.geo) leaves the entries and their order unchanged; special bonds are applied to
+ * the entries afterwards (specialPairs), which leaves their order unchanged too.
  */
 
 /** The binned atoms of one list build (see Neighbor.buildList). */
@@ -41,7 +43,33 @@ export interface HalfBins {
    */
   occ?: Int32Array;
   nocc?: number;
+  /**
+   * The bin grid, given when the bins hold enough atoms that skipping the bins of a row beyond an atom's cutoff pays:
+   * the corner of bin 0 (x, y, z), the bin sizes (x, y, z), the bins along x and y (padding included), and the largest
+   * neighbor cutoff with a margin for rounding. The atoms of bin (i, j, k) lie in [corner + i size, corner + (i + 1) size).
+   */
+  geo?: ArrayLike<number>;
 }
+
+/** reach's result: the first and the last bin of a row within the cutoff, counted from the row's first bin. */
+const span = new Int32Array(2);
+
+/**
+ * Whether a bin of a row (bins 0 .. len, the first one's corner at (xr, yr, zr), the grid g = HalfBins.geo) can hold an
+ * atom within the cutoff of the point (px, py, pz), and which ones (span).
+ */
+const reach = (g: ArrayLike<number>, px: number, py: number, pz: number, xr: number, yr: number, zr: number, len: number): boolean => {
+  const dy = py < yr ? yr - py : py - yr - g[4], dz = pz < zr ? zr - pz : pz - zr - g[5];
+  const rem2 = g[8] * g[8] - (dy > 0 ? dy * dy : 0) - (dz > 0 ? dz * dz : 0);
+  if (!(rem2 >= 0)) return false;
+  const rem = Math.sqrt(rem2), i0 = Math.floor((px - rem - xr) / g[3]), i1 = Math.floor((px + rem - xr) / g[3]);
+  span[0] = i0 > 0 ? i0 : 0;
+  span[1] = i1 < len ? i1 : len;
+  return span[0] <= span[1];
+};
+
+/** Each stencil row's first bin as bin offsets along x, y and z (for HalfBins.geo), grown when needed. */
+let rowOff = new Int32Array(0);
 
 /** The first index of occ[0 .. n) (ascending) whose bin is at least b. */
 const firstOccupied = (occ: Int32Array, n: number, b: number): number => {
@@ -103,6 +131,15 @@ export const halfBinsPairs = (
 ): void => {
   const { bL, bG, rLo, rHi, nrows, lk, lt, lxs, gk, gt, gxs, cutsq, nt } = B;
   const rule = B.rule ?? 0, ltag = B.ltag!, gtag = B.gtag!, delta = B.delta ?? 0;
+  const g = B.geo ?? null, nbx = g ? g[6] : 1, nby = g ? g[7] : 1;
+  if (g) {
+    // a row's bins are b + rLo .. b + rHi, |dx| and |dy| below half the padded grid: the rounding finds them
+    if (rowOff.length < 3 * nrows) rowOff = new Int32Array(3 * nrows);
+    for (let r = 0; r < nrows; r++) {
+      const dz = Math.round(rLo[r] / (nbx * nby)), rest = rLo[r] - dz * nbx * nby, dy = Math.round(rest / nbx);
+      rowOff[3 * r] = rest - dy * nbx; rowOff[3 * r + 1] = dy; rowOff[3 * r + 2] = dz;
+    }
+  }
   let np = np0;
   let b = b0;
   const occ = B.occ ?? null, nocc = B.nocc ?? 0;
@@ -117,20 +154,31 @@ export const halfBinsPairs = (
     const l0 = bL[b], l1 = bL[b + 1], g0 = bG[b], g1 = bG[b + 1];
     if (l1 === l0 && g1 === g0) continue;
     if (np + binMax > cap) break;
+    let ix = 0, iy = 0, iz = 0;
+    if (g) { ix = b % nbx; iy = ((b - ix) / nbx) % nby; iz = Math.floor(b / (nbx * nby)); }
     for (let r = -1; r < nrows; r++) {
       const own = r < 0;
       let lA = l0, lB = l1, gA = g0, gB = g1;
+      // the row's first bin, its last (counted from the first) and the first one's corner (HalfBins.geo)
+      let ba = b, len = 0, xr = 0, yr = 0, zr = 0, cut = false;
       if (!own) {
-        const ba = b + rLo[r], bb = b + rHi[r];
-        lA = bL[ba]; lB = bL[bb + 1];
-        gA = bG[ba]; gB = bG[bb + 1];
+        ba = b + rLo[r];
+        len = rHi[r] - rLo[r];
+        lA = bL[ba]; lB = bL[ba + len + 1];
+        gA = bG[ba]; gB = bG[ba + len + 1];
         if (lB === lA && gB === gA) continue;
+        if (g) { cut = true; xr = g[0] + (ix + rowOff[3 * r]) * g[3]; yr = g[1] + (iy + rowOff[3 * r + 1]) * g[4]; zr = g[2] + (iz + rowOff[3 * r + 2]) * g[5]; }
       }
       // an entry is written before its distance test and kept by advancing np
       for (let p = l0; p < l1; p++) {
         const kp = lk[p], tp = lt[p], row = tp * nt;
         const px = lxs[3 * p], py = lxs[3 * p + 1], pz = lxs[3 * p + 2];
-        for (let q = own ? p + 1 : lA; q < lB; q++) {
+        let qa = own ? p + 1 : lA, qb = lB, ha = gA, hb = gB;
+        if (cut) {
+          if (!reach(g!, px, py, pz, xr, yr, zr, len)) continue;
+          qa = bL[ba + span[0]]; qb = bL[ba + span[1] + 1]; ha = bG[ba + span[0]]; hb = bG[ba + span[1] + 1];
+        }
+        for (let q = qa; q < qb; q++) {
           const kq = lk[q], tq = lt[q];
           const dx = lxs[3 * q] - px, dy = lxs[3 * q + 1] - py, dz = lxs[3 * q + 2] - pz;
           const r2 = dx * dx + dy * dy + dz * dz;
@@ -139,7 +187,7 @@ export const halfBinsPairs = (
           np += +(r2 <= (low ? cutsq[row + tq] : cutsq[tq * nt + tp]));
         }
         if (rule === 0) {
-          for (let q = gA; q < gB; q++) {
+          for (let q = ha; q < hb; q++) {
             const dx = gxs[3 * q] - px, dy = gxs[3 * q + 1] - py, dz = gxs[3 * q + 2] - pz;
             const r2 = dx * dx + dy * dy + dz * dz;
             pa[np] = kp; pj[np] = gk[q];
@@ -147,7 +195,7 @@ export const halfBinsPairs = (
           }
         } else {
           const itag = ltag[p];
-          for (let q = gA; q < gB; q++) {
+          for (let q = ha; q < hb; q++) {
             const dx = gxs[3 * q] - px, dy = gxs[3 * q + 1] - py, dz = gxs[3 * q + 2] - pz;
             const r2 = dx * dx + dy * dy + dz * dz;
             pa[np] = kp; pj[np] = gk[q];
@@ -161,8 +209,13 @@ export const halfBinsPairs = (
       for (let p = g0; p < g1; p++) {
         const kp = gk[p], tp = gt[p];
         const px = gxs[3 * p], py = gxs[3 * p + 1], pz = gxs[3 * p + 2];
+        let qa = lA, qb = lB;
+        if (g) {
+          if (!reach(g, px, py, pz, xr, yr, zr, len)) continue;
+          qa = bL[ba + span[0]]; qb = bL[ba + span[1] + 1];
+        }
         if (rule === 0) {
-          for (let q = lA; q < lB; q++) {
+          for (let q = qa; q < qb; q++) {
             const dx = lxs[3 * q] - px, dy = lxs[3 * q + 1] - py, dz = lxs[3 * q + 2] - pz;
             const r2 = dx * dx + dy * dy + dz * dz;
             pa[np] = lk[q]; pj[np] = kp;
@@ -171,7 +224,7 @@ export const halfBinsPairs = (
           }
         } else {
           const jtag = gtag[p];
-          for (let q = lA; q < lB; q++) {
+          for (let q = qa; q < qb; q++) {
             const dx = lxs[3 * q] - px, dy = lxs[3 * q + 1] - py, dz = lxs[3 * q + 2] - pz;
             const r2 = dx * dx + dy * dy + dz * dz;
             pa[np] = lk[q]; pj[np] = kp;
@@ -192,9 +245,12 @@ export interface SpecialBins {
   offset: Int32Array;
   partner: Int32Array;
   order: Int8Array;
-  /** atom IDs of the owned atoms, and the owned atom each owned or ghost atom is (an image of) */
+  /** the smallest and the largest partner ID of each owned atom (2 per atom, specialRange): any other ID is no partner */
+  range: Int32Array;
+  /** atom IDs of the owned atoms, the owned atom each owned or ghost atom is (an image of), and their positions */
   id: Int32Array;
   owner: Int32Array;
+  x: Float64Array;
   /** special_bonds lj and coul weights by order (index 0 unused); keep pairs whose weights are both 0 (kspace) */
   lj: Float64Array;
   coul: Float64Array;
@@ -210,90 +266,49 @@ export interface SpecialBins {
   sbbits: number;
 }
 
-/** encodeSpecial's result for a dropped pair: outside the int32 range of the codes (an order of 2 or 3 sets the sign bit). */
-const DROP = 2 ** 31;
-
-/** buildList's entry for owned atom a and neighbor j at separation (dx, dy, dz): j, j with its order, or DROP. */
-const encodeSpecial = (S: SpecialBins, a: number, j: number, dx: number, dy: number, dz: number): number => {
-  const jid = S.id[S.owner[j]];
-  const k1 = S.offset[a + 1];
-  for (let k = S.offset[a]; k < k1; k++) {
-    if (S.partner[k] !== jid) continue;
-    if (Math.abs(dx) > S.hx || Math.abs(dy) > S.hy || Math.abs(dz) > S.hz) return j;
-    const o = S.order[k];
-    const lj = S.lj[o], cl = S.coul[o];
-    if (lj === 1 && cl === 1) return j;
-    if (lj === 0 && cl === 0 && !S.keep) return DROP;
-    return j | (o << S.sbbits);
+/** SpecialBins.range of owned atoms 0 .. n - 1, into out (an atom without partners gets an empty range). */
+export const specialRange = (offset: Int32Array, partner: Int32Array, n: number, out: Int32Array): Int32Array => {
+  for (let a = 0; a < n; a++) {
+    let lo = 0x7fffffff, hi = -1;
+    for (let k = offset[a]; k < offset[a + 1]; k++) {
+      const t = partner[k];
+      if (t < lo) lo = t;
+      if (t > hi) hi = t;
+    }
+    out[2 * a] = lo; out[2 * a + 1] = hi;
   }
-  return j;
+  return out;
 };
 
-/** halfBinsPairs for a list with special bonds: the same pairs, each encoded (or dropped) as buildList does. */
-export const halfBinsPairsSpecial = (
-  B: HalfBins, S: SpecialBins, b0: number, b1: number, pa: Int32Array, pj: Int32Array, np0: number, cap: number, binMax: number, out: Int32Array,
-): void => {
-  const { bL, bG, rLo, rHi, nrows, lk, lt, lxs, gk, gt, gxs, cutsq, nt } = B;
-  const rule = B.rule ?? 0, ltag = B.ltag!, gtag = B.gtag!, delta = B.delta ?? 0;
-  let np = np0;
-  let b = b0;
-  const occ = B.occ ?? null, nocc = B.nocc ?? 0;
-  let oi = occ ? firstOccupied(occ, nocc, b0) : 0;
-  for (; b < b1; b++) {
-    if (occ) {
-      // the next bin that holds atoms
-      while (oi < nocc && occ[oi] < b) oi++;
-      if (oi >= nocc || occ[oi] >= b1) { b = b1; break; }
-      b = occ[oi];
-    }
-    const l0 = bL[b], l1 = bL[b + 1], g0 = bG[b], g1 = bG[b + 1];
-    if (l1 === l0 && g1 === g0) continue;
-    if (np + binMax > cap) break;
-    for (let r = -1; r < nrows; r++) {
-      const own = r < 0;
-      let lA = l0, lB = l1, gA = g0, gB = g1;
-      if (!own) {
-        const ba = b + rLo[r], bb = b + rHi[r];
-        lA = bL[ba]; lB = bL[bb + 1];
-        gA = bG[ba]; gB = bG[bb + 1];
-        if (lB === lA && gB === gA) continue;
-      }
-      for (let p = l0; p < l1; p++) {
-        const kp = lk[p], tp = lt[p], row = tp * nt;
-        const px = lxs[3 * p], py = lxs[3 * p + 1], pz = lxs[3 * p + 2];
-        for (let q = own ? p + 1 : lA; q < lB; q++) {
-          const kq = lk[q], tq = lt[q];
-          const dx = lxs[3 * q] - px, dy = lxs[3 * q + 1] - py, dz = lxs[3 * q + 2] - pz;
-          const low = kp < kq;
-          if (!(dx * dx + dy * dy + dz * dz <= (low ? cutsq[row + tq] : cutsq[tq * nt + tp]))) continue;
-          const a = low ? kp : kq;
-          const e = encodeSpecial(S, a, low ? kq : kp, dx, dy, dz);
-          if (e !== DROP) { pa[np] = a; pj[np] = e; np++; }
-        }
-        for (let q = gA; q < gB; q++) {
-          const dx = gxs[3 * q] - px, dy = gxs[3 * q + 1] - py, dz = gxs[3 * q + 2] - pz;
-          if (!(dx * dx + dy * dy + dz * dz <= cutsq[row + gt[q]])) continue;
-          if (rule === 0 ? dz < 0 || (dz === 0 && (dy < 0 || (dy === 0 && dx < 0))) : !keepGhostPair(rule, ltag[p], gtag[q], dx, dy, dz, delta)) continue;
-          const e = encodeSpecial(S, kp, gk[q], dx, dy, dz);
-          if (e !== DROP) { pa[np] = kp; pj[np] = e; np++; }
-        }
-      }
-      if (own) continue;
-      for (let p = g0; p < g1; p++) {
-        const kp = gk[p], tp = gt[p];
-        const px = gxs[3 * p], py = gxs[3 * p + 1], pz = gxs[3 * p + 2];
-        for (let q = lA; q < lB; q++) {
-          const dx = lxs[3 * q] - px, dy = lxs[3 * q + 1] - py, dz = lxs[3 * q + 2] - pz;
-          if (!(dx * dx + dy * dy + dz * dz <= cutsq[lt[q] * nt + tp])) continue;
-          if (rule === 0 ? dz > 0 || (dz === 0 && (dy > 0 || (dy === 0 && dx > 0))) : !keepGhostPair(rule, ltag[q], gtag[p], -dx, -dy, -dz, delta)) continue;
-          const e = encodeSpecial(S, lk[q], kp, dx, dy, dz);
-          if (e !== DROP) { pa[np] = lk[q]; pj[np] = e; np++; }
-        }
-      }
+/**
+ * Applies the special bonds to entries e0 .. e1 - 1 of (pa, pj) as buildList's encode does, in place: each neighbor
+ * j of owned atom a becomes j, j with its order, or is dropped. Returns the end of the kept entries.
+ */
+export const specialPairs = (S: SpecialBins, pa: Int32Array, pj: Int32Array, e0: number, e1: number): number => {
+  const { offset, partner, range, id, owner, x } = S;
+  let w = e0;
+  for (let e = e0; e < e1; e++) {
+    const a = pa[e], j = pj[e], jid = id[owner[j]];
+    pa[w] = a; pj[w] = j;
+    w++;
+    if (jid < range[2 * a] || jid > range[2 * a + 1]) continue;
+    for (let k = offset[a]; k < offset[a + 1]; k++) {
+      if (partner[k] !== jid) continue;
+      if (Math.abs(x[3 * j] - x[3 * a]) > S.hx || Math.abs(x[3 * j + 1] - x[3 * a + 1]) > S.hy || Math.abs(x[3 * j + 2] - x[3 * a + 2]) > S.hz) break;
+      const o = S.order[k];
+      const lj = S.lj[o], cl = S.coul[o];
+      if (lj === 1 && cl === 1) break;
+      if (lj === 0 && cl === 0 && !S.keep) w--;
+      else pj[w - 1] = j | (o << S.sbbits);
+      break;
     }
   }
-  out[0] = b;
-  out[1] = np;
+  return w;
+};
+
+/** Adds entries e0 .. e1 - 1 of pa to the count of their owned atoms (cnt). */
+export const countOwners = (cnt: Int32Array, pa: Int32Array, e0: number, e1: number): void => {
+  for (let e = e0; e < e1; e++) cnt[pa[e]]++;
 };
 
 /** Entries o .. o + n - 1 of the arrays (a: the owned atom, j: its neighbor). */
@@ -303,7 +318,8 @@ export interface ListSegment { a: Int32Array; j: Int32Array; o: number; n: numbe
 export interface NeighborThreads {
   /**
    * The entries of all bins, as segments in buildList's order (read before the next search, which reuses the arrays);
-   * null when the threads cannot take this build (the engine thread then runs the kernel alone).
+   * numneigh the entries of each owned atom; null when the threads cannot take this build (the engine thread then runs
+   * the kernel alone).
    */
-  halfList(B: HalfBins, S: SpecialBins | null, nbins: number, nlocal: number, binMax: number): { segs: ListSegment[]; np: number } | null;
+  halfList(B: HalfBins, S: SpecialBins | null, nbins: number, nlocal: number, binMax: number): { segs: ListSegment[]; np: number; numneigh: Int32Array } | null;
 }

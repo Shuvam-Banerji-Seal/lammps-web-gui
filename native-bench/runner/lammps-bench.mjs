@@ -79,7 +79,7 @@ export const runProgram = (argv, o = {}) => new Promise((done) => {
       detached: process.platform !== 'win32', windowsHide: true,
     });
   } catch (e) {
-    done({ code: null, signal: null, stdout: '', stderr: '', timedOut: false, seconds: 0, spawnError: String(e) });
+    done({ code: null, signal: null, stdout: '', stderr: '', timedOut: false, seconds: 0, spawnError: e instanceof Error ? e.message : 'the program could not be started' });
     return;
   }
   const kill = () => {
@@ -101,7 +101,7 @@ export const runProgram = (argv, o = {}) => new Promise((done) => {
   child.stdin?.on('error', () => { /* the program did not read its input */ });
   if (o.stdin != null) child.stdin?.end(o.stdin); else child.stdin?.end();
   let spawnError = /** @type {string | null} */ (null);
-  child.on('error', (e) => { spawnError = String(e.message ?? e); });
+  child.on('error', (e) => { spawnError = e.message || 'the program could not be started'; });
   child.on('close', (code, signal) => {
     if (timer) clearTimeout(timer);
     if (cut) stdout += '\n[lammps-bench: output cut at 16 MB]\n';
@@ -220,7 +220,7 @@ export const runCase = async (c, v, b, o) => {
       seconds: r.seconds, error, logs, screen, stderr: r.stderr, files, present, expectations, after,
     };
   } catch (e) {
-    return { ...base, argv: [], exitCode: null, signal: null, timedOut: false, seconds: 0, error: String(/** @type {Error} */ (e).message ?? e), logs: {}, screen: '', stderr: '', files: {}, present: [], expectations: [], after: null };
+    return { ...base, argv: [], exitCode: null, signal: null, timedOut: false, seconds: 0, error: e instanceof Error ? e.message : 'the run could not be set up', logs: {}, screen: '', stderr: '', files: {}, present: [], expectations: [], after: null };
   } finally {
     if (o.keep) process.stderr.write(`kept ${dir}\n`);
     else rmSync(dir, { recursive: true, force: true });

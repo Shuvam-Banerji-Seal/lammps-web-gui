@@ -140,3 +140,25 @@ describe('markdown rendering is text, not markup', () => {
     expect(render('   ')).toContain('Empty text cell');
   });
 });
+
+describe('notebook markdown: hostile input stays cheap', () => {
+  it('unmatched emphasis delimiters parse in linear time', () => {
+    const t = performance.now();
+    expect(parseInline('**'.repeat(20000) + 'x')[0]).toMatchObject({ t: 'text' });
+    expect(parseInline('*a '.repeat(20000))[0]).toMatchObject({ t: 'text' });
+    // was about 30 s before the closer search remembered its misses
+    expect(performance.now() - t).toBeLessThan(2000);
+    expect(parseInline('a **b** *c* **d')).toEqual([
+      { t: 'text', v: 'a ' }, { t: 'strong', c: [{ t: 'text', v: 'b' }] }, { t: 'text', v: ' ' },
+      { t: 'em', c: [{ t: 'text', v: 'c' }] }, { t: 'text', v: ' **d' },
+    ]);
+  });
+
+  it('deeply nested quotes do not exhaust the stack', () => {
+    let blocks = parseMarkdown(`${'>'.repeat(8000)} deep`);
+    let depth = 0;
+    while (blocks[0]?.t === 'quote') { blocks = blocks[0].blocks; depth++; }
+    expect(depth).toBeLessThanOrEqual(33);
+    expect(blocks[0]).toMatchObject({ t: 'p' });
+  });
+});

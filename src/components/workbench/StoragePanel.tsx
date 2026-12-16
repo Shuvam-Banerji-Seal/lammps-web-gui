@@ -146,7 +146,8 @@ const StoragePanel: React.FC<StoragePanelProps> = ({
     closeRef.current?.focus();
     const onChange = () => void refresh();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      // an Escape another dialog already handled (About, opened over the drawer) closes only that dialog
+      if (e.key === 'Escape' && !e.defaultPrevented) onCloseRef.current();
     };
     window.addEventListener(FILESTORE_EVENT, onChange);
     window.addEventListener('keydown', onKey);

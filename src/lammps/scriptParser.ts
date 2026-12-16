@@ -345,6 +345,8 @@ export const matchLine = (tokens: string[]): LineMatch | null => {
 };
 
 let rawCounter = 1;
+/** Ids of imported steps differ between page loads too: stored steps keep theirs (see ScriptBuilder newUid). */
+const IMPORT_RUN = Date.now().toString(36);
 
 /** Import a full script into a ScriptModel. */
 export const parseScript = (text: string, title = 'Imported script'): ImportResult => {
@@ -358,14 +360,14 @@ export const parseScript = (text: string, title = 'Imported script'): ImportResu
     if (match) {
       recognized += 1;
       steps.push({
-        uid: `imp-${rawCounter++}`,
+        uid: `imp-${IMPORT_RUN}-${rawCounter++}`,
         defId: match.def.id,
         params: { ...defaultParams(match.def), ...match.params },
         enabled: true,
       });
     } else {
       steps.push({
-        uid: `imp-${rawCounter++}`,
+        uid: `imp-${IMPORT_RUN}-${rawCounter++}`,
         defId: 'raw_line',
         params: { ...defaultParams(COMMAND_BY_ID.raw_line), line: stmt },
         enabled: true,

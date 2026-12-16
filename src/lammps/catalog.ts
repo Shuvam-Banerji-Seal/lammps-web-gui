@@ -1168,14 +1168,14 @@ export const INTERACTION_COMMANDS: CommandDef[] = [
   {
     id: 'pair_style_charmm',
     command: 'pair_style',
-    label: 'pair_style lj/charmm/coul/long — CHARMM LJ with switching + long-range Coulomb',
+    label: 'pair_style lj/charmm/coul/long — CHARMM, long-range Coulomb',
     section: 'interactions',
     category: 'Pair styles',
     doc: 'https://docs.lammps.org/pair_charmm.html',
     params: [
       num('inner', 'Inner LJ switching cutoff', '8.0'),
       num('outer', 'Outer LJ cutoff', '10.0'),
-      str('coul', 'Coulomb cutoff (optional)', '', 'empty = the outer LJ cutoff'),
+      str('coul', 'Coulomb cutoff (optional)', ''),
     ],
     // docs.lammps.org/pair_charmm.html: "*lj/charmm/coul/long* args = inner outer (cutoff)"; "cutoff = global cutoff
     // for Coulombic (optional, outer is Coulombic cutoff if only 2 args)"; "the inner cutoff distance must be less
@@ -1185,7 +1185,7 @@ export const INTERACTION_COMMANDS: CommandDef[] = [
   {
     id: 'pair_style_tip4p',
     command: 'pair_style',
-    label: 'pair_style lj/cut/tip4p/long — TIP4P water with long-range Coulomb',
+    label: 'pair_style lj/cut/tip4p/long — TIP4P water',
     section: 'interactions',
     category: 'Pair styles',
     doc: 'https://docs.lammps.org/pair_lj_cut_tip4p.html',
@@ -1196,7 +1196,7 @@ export const INTERACTION_COMMANDS: CommandDef[] = [
       str('atype', 'H-O-H angle type', '1'),
       num('qdist', 'O to M-site distance', '0.1546'),
       num('cutoff', 'LJ cutoff', '10.0'),
-      str('cutoff2', 'Coulomb cutoff (optional)', '', 'empty = the LJ cutoff'),
+      str('cutoff2', 'Coulomb cutoff (optional)', ''),
     ],
     // docs.lammps.org/pair_lj_cut_tip4p.html: "*lj/cut/tip4p/cut* args = otype htype btype atype qdist cutoff
     // (cutoff2)" (lj/cut/tip4p/long takes the same arguments); "otype,htype = atom types (numeric or type label) for
@@ -2114,7 +2114,7 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
     doc: 'https://docs.lammps.org/compute_pe.html',
     params: [
       str('id', 'Compute ID', 'myPE'),
-      str('keywords', 'Terms (optional)', '', 'pair bond angle dihedral improper kspace fix; empty = all of them'),
+      str('keywords', 'Terms (optional)', '', 'pair bond … kspace fix'),
     ],
     // docs.lammps.org/compute_pe.html: "The specified group must be "all"." "If no extra keywords are listed, then the
     // potential energy is the sum of pair, bond, angle, dihedral, improper, k-space (long-range), and fix energy (i.e.,
@@ -2125,7 +2125,7 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
   {
     id: 'compute_ke',
     command: 'compute',
-    label: 'compute ke — translational kinetic energy of a group',
+    label: 'compute ke — kinetic energy',
     section: 'output',
     category: 'Computes',
     doc: 'https://docs.lammps.org/compute_ke.html',
@@ -2140,7 +2140,7 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
   {
     id: 'compute_temp_asphere',
     command: 'compute',
-    label: 'compute temp/asphere — temperature of aspherical particles',
+    label: 'compute temp/asphere — aspherical temperature',
     section: 'output',
     category: 'Computes',
     doc: 'https://docs.lammps.org/compute_temp_asphere.html',
@@ -2158,7 +2158,7 @@ export const OUTPUT_COMMANDS: CommandDef[] = [
   {
     id: 'compute_erotate_asphere',
     command: 'compute',
-    label: 'compute erotate/asphere — rotational energy of aspherical particles',
+    label: 'compute erotate/asphere — aspherical rotational energy',
     section: 'output',
     category: 'Computes',
     doc: 'https://docs.lammps.org/compute_erotate_asphere.html',
@@ -3361,7 +3361,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_adapt',
     command: 'fix',
-    label: 'fix adapt — change a force-field or atom parameter during a run',
+    label: 'fix adapt — vary a parameter during a run',
     section: 'control',
     category: 'Forcing',
     doc: 'https://docs.lammps.org/fix_adapt.html',
@@ -3370,9 +3370,8 @@ export const CONTROL_COMMANDS: CommandDef[] = [
       str('group', 'Group', 'all'),
       num('n', 'Every N steps (0 = once, before the run)', '1'),
       en('attribute', 'Attribute', ['pair', 'atom', 'bond', 'angle', 'dihedral', 'improper', 'kspace'], 'pair'),
-      str('args', 'Attribute args', 'lj/cut epsilon * * v_eps',
-        'pair: pstyle pparam I J v_name · atom: atomparam v_name · bond: bstyle bparam I v_name · kspace: v_name'),
-      str('keywords', 'Keywords (optional)', '', 'scale yes/no · reset yes/no · mass yes/no'),
+      str('args', 'Attribute args', 'lj/cut epsilon * * v_eps'),
+      str('keywords', 'Keywords (optional)', '', 'scale · reset · mass'),
     ],
     // docs.lammps.org/fix_adapt.html: "fix ID group-ID adapt N attribute args ... keyword value ..."; "N = adapt
     // simulation settings every this many timesteps"; "If N is specified as 0, the specified attributes are only
@@ -3386,7 +3385,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_nve_asphere',
     command: 'fix',
-    label: 'fix nve/asphere — NVE for aspherical particles',
+    label: 'fix nve/asphere — NVE, aspherical',
     section: 'control',
     category: 'Integrators',
     doc: 'https://docs.lammps.org/fix_nve_asphere.html',
@@ -3402,7 +3401,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_wall_gran',
     command: 'fix',
-    label: 'fix wall/gran — frictional wall for granular particles',
+    label: 'fix wall/gran — granular wall',
     section: 'control',
     category: 'Walls',
     doc: 'https://docs.lammps.org/fix_wall_gran.html',
@@ -3410,11 +3409,10 @@ export const CONTROL_COMMANDS: CommandDef[] = [
       str('id', 'Fix ID', 'floor'),
       str('group', 'Group', 'all'),
       en('fstyle', 'Contact model', ['hooke', 'hooke/history', 'hertz/history', 'granular'], 'hooke/history'),
-      str('fparams', 'Contact parameters', '2000.0 NULL 50.0 NULL 0.5 0',
-        'hooke and hertz: Kn Kt gamma_n gamma_t xmu dampflag · granular: the pair_coeff model words'),
+      str('fparams', 'Contact parameters', '2000.0 NULL 50.0 NULL 0.5 0', 'Kn Kt gamma_n gamma_t xmu dampflag'),
       en('wallstyle', 'Wall', ['xplane', 'yplane', 'zplane', 'zcylinder'], 'zplane'),
-      str('wallargs', 'Wall position', '0.0 NULL', 'plane: lo hi (NULL = no wall) · zcylinder: radius'),
-      str('keywords', 'Keywords (optional)', '', 'wiggle dim amplitude period · shear dim vshear · contacts'),
+      str('wallargs', 'Wall position', '0.0 NULL', 'lo hi, or radius'),
+      str('keywords', 'Keywords (optional)', ''),
     ],
     // docs.lammps.org/fix_wall_gran.html: "fix ID group-ID wall/gran fstyle fstyle_params wallstyle args keyword
     // values ..."; "The equation for the force between the wall and particles touching it is the same as the
@@ -3427,7 +3425,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_freeze',
     command: 'fix',
-    label: 'fix freeze — hold granular particles in place',
+    label: 'fix freeze — hold granular particles',
     section: 'control',
     category: 'Forcing',
     doc: 'https://docs.lammps.org/fix_freeze.html',
@@ -3442,7 +3440,7 @@ export const CONTROL_COMMANDS: CommandDef[] = [
   {
     id: 'fix_rattle',
     command: 'fix',
-    label: 'fix rattle — constrain bonds/angles, positions and velocities',
+    label: 'fix rattle — SHAKE plus velocities',
     section: 'control',
     category: 'Constraints',
     doc: 'https://docs.lammps.org/fix_shake.html',

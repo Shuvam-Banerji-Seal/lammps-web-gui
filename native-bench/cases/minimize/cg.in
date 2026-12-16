@@ -1,0 +1,23 @@
+# bench: minimize with conjugate gradients
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 4 0 4 0 4
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atom_ids  sort yes
+variable        dx atom 0.08*sin(1.3*x+0.7*y)
+variable        dy atom 0.08*cos(0.9*y-0.4*z)
+variable        dz atom 0.08*sin(1.1*z+0.5*x)
+displace_atoms  all move v_dx v_dy v_dz units box
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+min_style       cg
+thermo_style    custom step pe fnorm fmax press vol
+thermo_modify   format float %.15g
+thermo          10
+minimize        0.0 1.0e-8 200 2000

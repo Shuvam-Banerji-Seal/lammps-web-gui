@@ -5,10 +5,12 @@ Status: **engine v2, 2026-10-07.** Engine `src/engine/`, worker
 The notebook runs real LAMMPS input scripts — data files, molecular force
 fields, long-range electrostatics, minimization, variables and loops — and
 every supported feature is checked against **native LAMMPS used as a
-black-box oracle** (below). The CPU-threads and WebGPU paths accelerate the
-plain Lennard-Jones case. The general engine's pair term can run on
-shared-memory threads when the page is cross-origin isolated; the rest of
-each step runs on the engine's thread.
+black-box oracle** (below). The WebGPU path runs the pair term of the
+styles listed under Accelerated backends (whole steps for plain NVE runs).
+When the page is cross-origin isolated, the general engine runs its pair
+term, its neighbor search, the costlier bonded terms and PPPM's mesh loops on
+shared-memory threads; without isolation, CPU threads accelerate only plain
+`lj/cut`. The rest of each step runs on the engine's thread.
 
 ## Goal
 
@@ -21,10 +23,12 @@ thermo output — no install, no server, no account.
 
 - **It is not LAMMPS.** It is an independent engine that runs a documented,
   growing subset of LAMMPS input. Every unsupported command or style is an
-  error that names it — never a silent no-op. Commands and styles that need
-  a host process or an external library (`python`, `kim`, `mdi`, `plugin`,
-  `fix plumed`, `pair_style quip`, `hdnnp`, `runner`, `mbx`,
-  `kspace_style scafacos`) are errors that say why. `fix colvars` runs a
+  error that names it — never a silent no-op. The commands that need a host
+  process or a native library (`python`, `kim`, `mdi`, `plugin`) are errors
+  that say why (`commands/misc.ts`); styles that need an external library
+  (`fix plumed`, `pair_style quip`, `hdnnp`, `runner`, `mbx`,
+  `kspace_style scafacos`) are errors that name the style as not supported
+  by the browser engine. `fix colvars` runs a
   subset of the Colvars library ported in `src/engine-gpl/colvars/`; a
   component, bias or keyword outside it is an error that names it. `shell`
   runs only its built-ins (`cd`, `mkdir`, `mv`, `rm [-f]`, `rmdir`, `putenv`)
@@ -58,15 +62,24 @@ stores in `tests/fixtures/oracle/<case>.json`:
 - the final per-atom positions, velocities and forces;
 - any files the case writes.
 
-`tests/engineOracle.test.ts` runs the same input in the engine and requires
+The suites `tests/engineOracle*.test.ts` (eight shard files, sharing
+`tests/oracleHarness.ts`) run the same input in the engine and require
 agreement to **1e-8 relative** (thermo) and 1e-6 (per-atom state, written
 files), unless a case documents a looser tolerance. Case directives:
-`# oracle-inputs:` (files the input reads), `# oracle-files:` (files compared
-token by token), `# oracle-compare:` (tolerances, rows, skipped keywords).
+`# oracle-inputs:` (files next to the case that the input reads),
+`# oracle-potentials:` (potential files from `third_party/lammps/potentials`),
+`# oracle-examples:` (files of `third_party/lammps/examples`),
+`# oracle-files:` (files compared token by token), `# oracle-partitions:`
+(runs on N replicas) and `# oracle-compare:` (tolerances, rows, skipped
+keywords).
 
-The binary is only ever *run*; nothing from its source or its `examples/` and
-`potentials/` directories is copied into the repository. Oracle cases use
-data and potential files written for this project.
+No LAMMPS source code is copied into the core engine (ported styles live in
+`src/engine-gpl/`, above). `third_party/lammps/` keeps byte-for-byte copies
+of the distribution's `potentials/`, `examples/` and `bench/` directories
+(commit `b332f28`; native logs and images left out; GPL-2.0, data and input
+scripts only, with their own `LICENSE`); oracle cases read them through the
+directives above, and the other cases use data and potential files written
+for this project.
 
 The original acceptance check still holds: the documented `examples/melt` run
 reproduces LAMMPS's published step-0 line (Temp 3, E_pair −6.7733681,
@@ -119,31 +132,39 @@ src/engine/
                                     atoms and topology, lattices, regions, groups,
                                     ghost atoms + binned Verlet lists with special bonds
   force/                            force field: pair/, bond/, angle/, dihedral/, improper/,
-                                    kspace/ (ewald, pppm), fft.ts, erfc.ts
+                                    kspace/ (ewald, pppm), fft.ts, erfc.ts, rowFilter.ts
   fix/, compute/                    fixes and computes (Developer_flow hook order)
   run/                              velocity Verlet run loop, minimizers, accelerators
-  output/                           thermo, dump, write_data
+  output/                           thermo, dump (and dump image), write_data, restart files, read_dump
   registry/ + styles.ts             style name -> implementation, one file per family
+  lazyStyles.ts                     registries loaded on first use (the GPL module's only entry)
   cpu/, gpu/                        threaded CPU force paths (plain lj/cut; shared-memory
-                                    pair threads for the general pair term), WebGPU forces
-  workers/                          engine, force and pair Web Workers
+                                    threads for the general pair term, neighbor search and
+                                    bonded terms), WebGPU forces
+  device.ts, coreProbe.ts           device profile, Auto's plan, core measurement
   host.ts, client.ts, protocol.ts   worker plumbing; files added in the notebook
+src/workers/                        engine, force (lj/cut) and pair (shared-memory) Web Workers
 src/components/workbench/Notebook.tsx   the notebook module
 ```
 
 ### Accelerated backends (plain lj/cut)
 
-For the one case they implement exactly — `pair_style lj/cut`, a fully
-periodic orthogonal box, no bonds, charges or kspace, only `fix nve` /
-`enforce2d` on all atoms, no pressure-tensor output — the notebook's
-CPU-threads and WebGPU choices replace the force evaluation
-(`src/engine/run/accel.ts`). Any other input runs on the fp64 engine, and
-the run log says why. One interface, two implementations:
+The notebook's CPU-threads and WebGPU choices replace only the force
+evaluation (`src/engine/run/accel.ts`); the run keeps the usual
+velocity-Verlet hook order with every fix. The message-passing CPU threads
+(`cpu/parallel.ts`, used when the page is not cross-origin isolated) take one
+case — `pair_style lj/cut`, a fully periodic orthogonal box, no bonds or
+kspace, no per-atom energy or stress computes and no pressure-tensor output.
+The GPU takes the styles and cases below. Any other input runs on the fp64
+engine, and the run log says why (`accelerator()`). One interface, two
+implementations:
 
 ```ts
 interface ForceBackend {
   readonly kind: 'cpu' | 'webgpu';
-  compute(state: SimState): ForceResult;   // forces, pe, virial
+  readonly label: string;
+  compute(state: SimState, pairs: PairTable): ForceResult | Promise<ForceResult>;   // overwrites state.f; pe, virial
+  dispose(): void;
 }
 ```
 
@@ -161,6 +182,10 @@ interface ForceBackend {
   compatibility mode allows four storage buffers). Van der Waals and Coulomb energies
   come back separately. `pairSpecEval` is the kernel's law in fp64:
   `tests/engineGpuPairSpec.test.ts` checks it against each CPU style force by force.
+  `pair_style hybrid` and `hybrid/overlay` of these styles run as layers of one spec
+  (`gpuHybridSpec`), the kernel summing each type pair's sub-style terms; not `hybrid/scaled`
+  or `hybrid/molecular`, a sub-style with its own special weights, `table`, or a cut Coulomb
+  sub-style beside a long-range one; a hybrid is never resident.
   Whole-step GPU runs (`resident.ts`) take lj/cut and these styles (the force laws are
   one WGSL module, `src/engine/gpu/styleLaws.ts`, shared by both kernels; the kernels switch
   on the short-range law, `SPEC_LAW`, so styles that share a law share its WGSL). For a charged
@@ -412,17 +437,24 @@ interface ForceBackend {
 
 The engine runs in a dedicated Web Worker (WebGPU is exposed to workers), so
 the notebook and the 3D viewer never stall. The worker posts thermo rows and
-frames (every 25 steps, repainted at most ~8x/s) that the existing
-`MoleculeCanvas` renders.
+frames (every 25 steps by default, set in the view controls; repainted at
+most ~8x/s) that the existing `MoleculeCanvas` renders. Frames go out as
+copies, not transferred (`src/workers/engine.worker.ts`): detaching an
+ArrayBuffer once turns off V8's fast typed-array access for the whole
+worker, which slowed every force kernel there by about 20-30% after the
+first recorded frame (PR 783).
 
-CPU forces can use several threads (`src/engine/cpu/parallel.ts`): the engine
+On a cross-origin isolated page the CPU threads are the shared-memory threads
+below. Without isolation (a browser where the COI service worker of
+`src/coi.ts` cannot isolate the page), CPU forces can still use several
+threads for plain `lj/cut` (`src/engine/cpu/parallel.ts`): the engine
 worker sorts atoms into cells, splits the cells into contiguous ranges of
 about equal atom count, computes one range itself and sends the others to
 force workers (`src/workers/force.worker.ts`). Each range uses the half
 stencil, so every pair is computed once; reactions on atoms owned by another
 range come back as a short ghost list and are summed by the engine worker.
-No SharedArrayBuffer is needed (GitHub Pages cannot send the cross-origin
-isolation headers it requires).
+No SharedArrayBuffer is needed (`src/engine/host.ts` picks this backend when
+`sharedThreadsAvailable()` is false).
 
 ### Choosing the GPU
 
@@ -446,8 +478,9 @@ is created).
 
 The backend `auto` (the default) calls `autoPlan()`:
 
-- a hardware GPU if there is one; the CPU threads still run the runs the GPU
-  path cannot take;
+- a hardware GPU if there is one; on a cross-origin isolated page the
+  shared-memory CPU threads still run the runs the GPU path cannot take
+  (`withFallbackThreads` in `host.ts`), otherwise those runs use one core;
 - otherwise the CPU. A software-only adapter (SwiftShader) is not used, because
   it is slower than the CPU engine.
 
@@ -455,11 +488,14 @@ The backend `auto` (the default) calls `autoPlan()`:
 purpose (Brave reports a random number at or below the true count, Firefox with
 resistFingerprinting a fixed small number, Safari caps it). So when the browser
 reports fewer than 8 cores, `measureCores()` (`src/engine/coreProbe.ts`) runs
-3, 4, 6 and 8 plain workers side by side for 120 ms each and counts the cores
-whose workers keep at least 80% of one worker's rate alone. The usable cores
-(`usableCores()`) are the larger of the reported and the measured count; the
-Threads menu offers that many, and a thread count the user picks is never cut
-to the reported count.
+once per engine: it tries 3, 4, 6 and 8 plain workers (the counts above the
+reported one) side by side, each spinning for 120 ms, and takes the largest
+count, in order, whose workers keep on average at least 80% of one worker's
+rate alone (and the slowest at least 60%). The usable cores (`usableCores()`)
+are the larger of the reported and the measured count; the Threads menu lists
+1 to that many (more when a larger count was saved), and the engine takes any
+count up to 64 (`MAX_THREADS` in `host.ts`), so a thread count the user picks
+is never cut to the reported count.
 
 Auto's thread count (`autoThreads()`) is every usable core up to 4, then one
 core fewer (left to the page, the 3D view and the OS), at most 8; 1 without Web
@@ -478,24 +514,32 @@ or 2 threads.) The rule comes from browser measurements, recorded in
 Throughput peaks at 4–8 threads and falls beyond 8, so the cap is 8. On a
 4-core machine every core helps (2,048 atoms: 632/830/901/906 steps/s at 1/2/3/4
 threads). When the engine has no hardware WebGPU adapter but the page sees a
-GPU through WebGL, the monitor names that GPU and says how to turn WebGPU on in
-the browser. The engine's
+GPU through WebGL (`pageGpu()`, read once on the page from an OffscreenCanvas;
+software renderers such as SwiftShader or llvmpipe do not count), the monitor
+names that GPU and says how to turn WebGPU on in the browser. The engine's
 `ready` message carries the device profile, the plan and its reason (`why`),
 and the threads in use; the notebook shows them in the resource monitor.
 
 ### Resource monitor and run events
 
 The notebook's right panel (`src/components/workbench/ResourceMonitor.tsx`)
-shows the device chips, the engine in use (with Auto's reason), the live speed
-and page memory, and plain-language hints from `deviceHints()` (no shared
-memory, few cores, little memory, software-only WebGPU). The engine reports
-progress through three events (`src/engine/types.ts`):
+shows the device chips (cores, marked "measured" when the probe found more
+than the browser reports; memory; shared memory; the WebGPU adapter), the
+engine in use (with Auto's reason), the live speed, where the forces ran and
+why a run stayed on one thread, the page memory, and plain-language hints
+from `deviceHints()` (no Web Workers, no shared memory, more cores measured
+than reported, few cores, little memory, software-only WebGPU, a GPU the
+browser does not offer through WebGPU). The engine reports progress through
+three events (`src/engine/types.ts`):
 
 - `run` `{ from, to, dt, units }` at the start of each run; the notebook's
   progress bar reads "step S of T (P%)" from it.
-- `perf` `{ step, atoms, stepsPerSec, elapsed, threaded }`, about twice a
-  second of wall time (`PERF_EVERY_MS = 500` in `commands/run.ts`) and once at
-  the end of a run. `threaded` says whether the pair term ran on threads.
+- `perf` `{ step, atoms, stepsPerSec, elapsed, path, threads, resident, why }`,
+  about twice a second of wall time (`PERF_EVERY_MS = 500` in
+  `commands/run.ts`) and once at the end of a run. `path` says where the forces
+  ran (`gpu`, whole steps when `resident`; `threads`, on `threads` CPU threads;
+  or `serial`), and `why` why a run stayed on one thread or was only partly
+  threaded.
 - `thermo` rows as before.
 
 The monitor turns steps/s into ms per step, atom-steps/s (atoms times
@@ -520,16 +564,39 @@ list is cut into chunks of about equal work (`CHUNKS_PER_THREAD` = 8 per thread,
 claims chunks from a shared `Atomics.add` counter until none are left, each into
 its own force array, so a slow thread (a busy core, an efficiency core) takes
 fewer chunks. The kernels take an optional start atom (`NeighList.ilo`) so a
-chunk runs on the shared list directly. The engine thread then waits on an
-Atomics counter and adds the forces, energies and virials. Everything else in
-the step stays on the engine thread.
+chunk runs on the shared list directly. When the force array is itself shared
+(the neighbor build allocates it so), the threads then sum the force arrays
+slice by slice (`sumForces`, each element in worker order); otherwise the
+engine thread adds them. The engine thread adds the energies and virials.
+The same threads also run the half-list neighbor search
+(`cpu/neighborKernel.ts`, `SharedPairThreads.halfList`: the bins cut into
+chunks of about equal work, the entries returned in the one-thread order),
+the bonded terms and PPPM's mesh loops (below); the rest of the step (fixes,
+integration, the rest of kspace) stays on the engine thread.
 
 Before the chunks (PR 35) each thread had one fixed range, and the engine thread
 waited for the slowest: measured in Chromium at 16,384 atoms on 8 threads, 2.1 ms
 of its own work then 2.4 ms waiting, and a whole-step speedup of about 1.5x. With
 the chunks the same run went from about 75 to 92.8 steps/s (2.07x over one
-thread). The force reduction is still serial on the engine thread. The plain lj/cut path
-(`cpu/parallel.ts`) does not use shared memory and works without isolation.
+thread); the force sum was then still serial on the engine thread. The plain lj/cut
+path (`cpu/parallel.ts`) does not use shared memory and works without isolation.
+
+**Bonded terms on the threads** (`cpu/bondedThreads.ts`, a lazy chunk loaded on
+first use, PR 783). Bond `harmonic`, `fene`, `morse` and `class2`; angle
+`harmonic`, `charmm`, `cosine` and `cosine/squared`; dihedral `charmm`,
+`charmmfsw`, `harmonic`, `opls` and `multi/harmonic`; and improper `harmonic`
+run on the pair threads. A style's list is cut into chunks of consecutive terms
+that every thread, the engine thread included, claims from a shared counter; each
+chunk runs the style's own `compute()` into its own force array, and the forces,
+energies and virials are summed in a fixed order, so the results equal the
+one-thread ones up to the order of the additions. A call runs there only with at
+least `MIN_TERMS` (4) times `MIN_THREADED_ATOMS` terms, 2000 by default, and an
+estimated work of at least 2 per atom (`WORK`: bond 1, angle 3, dihedral and improper
+8 per term; `SharedPairThreads.bondedWork`), since cheaper lists (a polymer's
+bonds, a few impropers) took longer on four threads. Every other style, per-atom
+energy or virial, minimum-image placement, and a call in which a chunk warns
+(a FENE bond too long) or throws run on the engine thread
+(`tests/engineBondedThreads.test.ts`).
 
 With the GPU selected, runs the GPU path cannot take (a pair style it does not run, a kspace
 style, ...) use the CPU threads instead of one core (PR 34).
@@ -611,20 +678,47 @@ forces and accumulators) go to the threads when they can, the rest run on the en
 `hybrid/overlay lj/cut coul/cut` with 4000 atoms, 100 steps: loop 1.10 s on one thread, 0.50 s on 8 (pair term 0.82 s
 and 0.29 s), the same thermo.
 
+### Pair loops and neighbor builds (PR 783)
+
+These apply on one thread and on many, and leave the results unchanged:
+
+- **Row filter** (`force/rowFilter.ts`): a branch-free first pass over each
+  neighbor-list row keeps the entries inside the cutoff (the same rsq the
+  loop computed), so the style's loop runs over those alone, in list order;
+  results are bit for bit those of the one-pass loop. `lj/cut`, the EAM kernel
+  (`eamKernel.ts`) and the `lj/charmm` and `lj/charmmfsw` styles of
+  `force/pair/charmm.ts` use it. `lj/cut` and `lj/charmm/coul/long` also run
+  their rows in blocks of `ROW_BLOCK` (512), so V8 compiles the block method
+  itself rather than entering the loop through on-stack replacement
+  (`tests/engineRowFilter.test.ts`).
+- **Neighbor lists** (`neighbor.ts`, `cpu/neighborKernel.ts`): with dense bins
+  (at least `PRUNE_DENSITY` = 4 atoms per occupied bin) the search skips the
+  bins of a stencil row beyond each atom's cutoff; special bonds are applied
+  to the entries after the search; the workers count their own entries. The
+  entries and their order are unchanged (`tests/engineNeighborPrune.test.ts`).
+
 ### Script hand-over to the Script Builder
 
-- **Notebook to Builder:** "Open in Script Builder" joins the non-empty cells
-  (`cellsToScript` in `src/lammps/notebookBridge.ts`) and imports them with the
-  Builder's own `parseScript` as a new tab named "From MD Notebook"
-  (`src/App.tsx`). Open tabs are kept.
+- **Notebook to Builder:** "Open in Script Builder" joins the non-empty code
+  cells, skipping Markdown cells (`cellsToScript` in
+  `src/lammps/notebookBridge.ts`), and imports them with the Builder's own
+  `parseScript` as a new tab named "From MD Notebook" (`src/App.tsx`). Open
+  tabs are kept.
 - **Builder to Notebook:** "Run in Notebook" sends the Builder's script; the
-  notebook shows an incoming banner with Replace cells, Add as a new cell and
-  Dismiss. The button reads "Run in Notebook" from the `xl` breakpoint (1280 px)
-  up and is icon-only below it (PR 25).
+  notebook shows an incoming banner with Replace the cell (or Replace all N
+  cells), Add as a new cell and Dismiss, and names the files the script reads
+  that are not added yet. The button shows its label when the Builder's
+  toolbar is at least 56rem wide (the container query `@4xl`) and is icon-only
+  below that.
 
 ### Measured (Chromium 153, 24-core Xeon Silver 4310, NVIDIA A100, shared machine)
 
-Force step, ms (bench in real Chromium; the machine carried other jobs):
+These measurements are older than PR 783 (below) and are kept as a record of
+the build they measured, not of the current engine.
+
+Force step, ms (bench in real Chromium; the machine carried other jobs). The
+CPU columns are the message-passing lj/cut threads of `cpu/parallel.ts` (the
+path without cross-origin isolation), not the shared-memory threads:
 
 | atoms | 1 thread | 2 | 4 | 8 | 12 | 16 | WebGPU (A100, compat) |
 |---|---|---|---|---|---|---|---|
@@ -646,12 +740,34 @@ Whole notebook runs (`fix nve`, live view on, a frame every 25 steps):
 
 Small systems stop gaining past ~8 threads (per-step messaging dominates).
 With resident stepping the A100 runs at 30–45 % SM utilisation and the
-browser uses ~1.5 cores (mostly the renderer drawing frames).
+browser uses ~1.5 cores (mostly the renderer drawing frames). The CPU columns
+predate the later CPU speedups: the shared-memory threads above measured 92.8
+steps/s at 16,384 atoms on 8 threads.
+
+### Measured for PR 783 (4-core Linux box, Node)
+
+LAMMPS's benchmark inputs (`third_party/lammps/bench`, 32,000 atoms each), loop
+time in s, best of 2, frames every 25 steps as in the app, the built engine
+worker run in Node worker threads with shared memory. "Before" is the engine
+just before PR 783 (bonded threads, row filters, neighbor-list changes, frames
+posted as copies); one-thread thermo was bit-identical before and after, and
+four threads agreed to about 1e-14 relative (rhodo up to 2.5e-12).
+
+| benchmark | 1 thread before → after | 4 threads before → after |
+|---|---|---|
+| in.lj (100 steps) | 2.71 → 1.99 | 1.19 → 1.01 |
+| in.eam (100 steps) | 6.53 → 4.61 | 2.48 → 2.00 |
+| in.chain (100 steps) | 1.94 → 1.74 | 1.79 → 1.55 |
+| in.chute (100 steps) | 1.18 → 1.06 | 1.14 → 0.99 |
+| in.rhodo (20 steps) | 12.88 → 9.18 | 6.07 → 4.69 |
 
 ## Tests
 
-1. **Oracle parity** (`tests/engineOracle.test.ts`): every `tests/oracle/*.in`
-   against native LAMMPS, as above.
+1. **Oracle parity** (`tests/engineOracle*.test.ts`, eight shards): every
+   `tests/oracle/*.in` against native LAMMPS, as above. **Parity matrices**
+   (`tests/parityMatrices.ts`, `tests/engineParity.*.test.ts`) change one word of a style's line (a bad
+   number, 0, -1, ...) and check that the engine gives native's first ERROR
+   line, or none.
 2. **Physics without LAMMPS**: forces equal minus the energy gradient (central
    differences) for every pair, bonded and kspace style; the rocksalt Madelung
    constant from Ewald; PPPM error falling with assignment order; Newton's
@@ -662,3 +778,15 @@ browser uses ~1.5 cores (mostly the renderer drawing frames).
    resident GPU steps vs fp64 steps.
 5. **UI**: the notebook at phone and desktop widths in a real browser,
    including adding files and reading them with `read_data`.
+6. **Threads**: each threaded path against the engine thread
+   (`tests/enginePairThreads.test.ts`, `engineNeighborThreads`,
+   `engineBondedThreads`, `enginePppmThreads`, `engineReaxffThreads`, ...);
+   Auto's thread count and the core probe (`tests/engineDeviceAuto.test.ts`).
+7. **Native Tests module** (`native-bench/`, `src/nativeBench/`,
+   `src/components/workbench/NativeTests.tsx`): the app's Native Tests tab runs
+   a suite of inputs (`native-bench/cases/`, 70 cases in 11 categories) on the
+   browser engine and on the user's own LAMMPS builds through a local
+   companion runner (`native-bench/runner/lammps-bench.mjs`), and compares
+   thermo, per-atom state, dump frames and written files (setup and security
+   model in `native-bench/README.md`). `tests/nativeBench/webSuite.test.ts`
+   runs every case on the web engine.

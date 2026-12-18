@@ -1,8 +1,9 @@
 # AGENTS.md — map for coding agents
 
 Browser-only LAMMPS workbench: a branching script builder, a CMake compiler
-helper, a WebGL structure/trajectory viewer and an MD notebook that runs a
-documented subset of LAMMPS input in the browser. There is **no backend**;
+helper, a WebGL structure/trajectory viewer, an MD notebook that runs a
+documented subset of LAMMPS input in the browser, and a Native Tests module that
+compares that engine with the user's own LAMMPS builds. There is **no backend**;
 everything runs client-side.
 
 ## Stack
@@ -15,10 +16,10 @@ everything runs client-side.
 ## Commands
 
 ```bash
-npm test             # vitest run — the whole suite (~7000 tests, a few minutes; ~2000 are native-LAMMPS oracle cases in 8 shard files)
+npm test             # vitest run — the whole suite (about 26,000 tests, around fifteen minutes on one machine; 2750 are native-LAMMPS oracle cases in 8 shard files)
 npx vitest run tests/<file>.test.ts   # one file
 npm run typecheck    # tsc --noEmit — must be clean
-npm run build        # tsc && vite build && node mcp/build.mjs (the MCP server and /mcp/ page into dist/)
+npm run build        # tsc && vite build && node mcp/build.mjs (the MCP server, /mcp/ page, llms.txt, the static pages, 404.html and sitemap.xml into dist/)
 npm run check:size   # gzip budgets: 140 KB initial JS (React, app shell, Script Builder), 430 KB lazy (three.js and the structure viewer, compiler helper, notebook UI, file parsers, storage panel, engine client, small workers incl. the pair-thread worker, and the host-* engine chunks the page itself loads; scripts/bundle-chunks.mjs), 20 KB Native Tests module, 400 KB engine worker (+ its static engine-* chunks), 60 KB per lazy style chunk, 300 KB any other chunk
 ```
 
@@ -67,14 +68,14 @@ b332f28): ...").
 | `src/services/instanceMatrix.ts` | Direct instanced-matrix writes |
 | `src/components/workbench/` | The five modules: `ScriptBuilder`, `CompilerHelper`, `ViewerModule`, `Notebook` (lazy-loaded), `NativeTests` (lazy-loaded) |
 | `native-bench/` | Native Tests suite and companion runner (`runner/lammps-bench.mjs`, no deps; `lib/` shared with `src/nativeBench/`; `cases/*/*.in` with `# bench-…` headers). Setup and security model: `native-bench/README.md`. Tests: `tests/nativeBench/` (`webSuite` runs every case on the web engine; `live` compares a results file when `BENCH_RESULTS` is set) |
-| `src/engine/` | In-browser MD engine for the notebook: `types.ts` (contracts), `units`, `rng`, `lattice`, `pairs`, `cpu/forces.ts` (fp64 reference), `cpu/parallel.ts` + `cpu/rangeKernel.ts` (lj/cut-only threaded forces via `src/workers/force.worker.ts`, used without cross-origin isolation), `cpu/pairThreads.ts` + `cpu/pairThreadsCore.ts` + `cpu/threadedPairs.ts` (shared-memory threads for the general engine's pair term via `src/workers/pair.worker.ts`; the same threads run the neighbor search of `cpu/neighborKernel.ts`; a GPL-ported style listed in `lazyStyles.ts` `GPL_THREADED_PAIRS` reaches the workers as the URL of its registry module, `engine-gpl/registry/threaded_pairs.ts`, which the engine thread loaded through `lazyStyles.ts`), `force/` (pair, bond, angle, dihedral, improper, kspace styles), `fix/`, `compute/`, `commands/`, `registry/` (style factories merged in `styles.ts`; the registries listed in `lazyStyles.ts` are loaded on first use instead — a style added to one of those modules must also be added to its name list there, `tests/engineLazyStyles.test.ts` checks it; a style registered only to refuse with a specific reason — its factory throws — must be listed in `refusedStyles.ts` so it is not shown as supported), `neighbor.ts`, `gpu/webgpuForces.ts` (WGSL forces) + `gpu/resident.ts` (whole NVE steps on the GPU), `integrate`, `velocity`, `observables`, `md` (run loop), `script` + `expr` (input parsing), `interpreter.ts` (LAMMPS subset), `fixes.ts`, `host`/`client`/`protocol` (worker plumbing), `view.ts` |
+| `src/engine/` | In-browser MD engine for the notebook: `types.ts` (contracts), `units`, `rng`, `lattice`, `pairs`, `cpu/forces.ts` (fp64 reference), `cpu/parallel.ts` + `cpu/rangeKernel.ts` (lj/cut-only threaded forces via `src/workers/force.worker.ts`, used without cross-origin isolation), `cpu/pairThreads.ts` + `cpu/pairThreadsCore.ts` + `cpu/threadedPairs.ts` (shared-memory threads for the general engine's pair term via `src/workers/pair.worker.ts`; the same threads run the neighbor search of `cpu/neighborKernel.ts`, PPPM's per-atom loops and, through `cpu/bondedThreads.ts`, the common bond/angle/dihedral/improper styles when the term lists are long enough; a GPL-ported style listed in `lazyStyles.ts` `GPL_THREADED_PAIRS` reaches the workers as the URL of its registry module, `engine-gpl/registry/threaded_pairs.ts`, which the engine thread loaded through `lazyStyles.ts`), `force/` (pair, bond, angle, dihedral, improper, kspace styles), `fix/`, `compute/`, `commands/`, `registry/` (style factories merged in `styles.ts`; the registries listed in `lazyStyles.ts` are loaded on first use instead — a style added to one of those modules must also be added to its name list there, `tests/engineLazyStyles.test.ts` checks it; a style registered only to refuse with a specific reason — its factory throws — must be listed in `refusedStyles.ts` so it is not shown as supported), `neighbor.ts`, `force/rowFilter.ts` (cutoff filter of neighbor rows for lj/cut, eam and the charmm styles), `device.ts` + `coreProbe.ts` (device detection, Auto's thread count, core measurement), `gpu/webgpuForces.ts` (WGSL forces) + `gpu/resident.ts` (whole NVE steps on the GPU), `integrate`, `velocity`, `observables`, `md` (run loop), `script` + `expr` (input parsing), `interpreter.ts` (LAMMPS subset), `fixes.ts`, `host`/`client`/`protocol` (worker plumbing), `view.ts` |
 | `docs/design/notebook.md` | Notebook design: scope, supported subset, acceptance test (LAMMPS `examples/melt` log) |
 | `src/components/*.tsx` | three.js scene pieces (instanced meshes, camera, box, labels) |
 | `src/workers/` | Parser and analysis Web Workers |
 | `tests/*.test.ts` | Vitest suites, one per module |
 | `tests/parityMatrices.ts`, `scripts/parity/`, `tests/fixtures/parity/` | Parity matrices: row generators, the native runner and its results (suites `tests/engineParity.*.test.ts`) |
 | `third_party/lammps/` | Unmodified LAMMPS potential files (GPL-2.0, own `LICENSE` and `README.md`; not under this project's licence). Data only: rule 7 still forbids LAMMPS source code |
-| `mcp/` | The MCP server for coding agents (`mcp/README.md`): `server.ts` (tools, transport-free), `main.ts` (stdio), `knowledge.ts` (built from the app's sources), `site.ts` (`/mcp/` page, `index.json`, `llms.txt`), `build.mjs` (run by `npm run build`, writes `dist/mcp/`), `data/lammps-doc-index.json` (regenerate with `mcp/scripts/doc-index.mjs` when the parity commit changes) |
+| `mcp/` | The MCP server for coding agents (`mcp/README.md`): `server.ts` (tools, transport-free), `main.ts` (stdio), `knowledge.ts` (built from the app's sources), `site.ts` (`/mcp/` page, `index.json`, `llms.txt`), `pages.ts` (the static pages for search engines and readers without JavaScript, the 404 page and the sitemap, built from the same knowledge object; the guides they publish are listed in `sources.ts`), `build.mjs` (run by `npm run build`, writes `dist/mcp/` and the pages), `data/lammps-doc-index.json` (regenerate with `mcp/scripts/doc-index.mjs` when the parity commit changes) |
 | `src/engine-gpl/` | Styles ported from the LAMMPS C++ source (GPL-2.0, own `LICENSE` and `README.md`; each file names its LAMMPS source file and commit). Registered through `src/engine/lazyStyles.ts` only (rule 7) |
 
 ## Rules that are enforced

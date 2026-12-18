@@ -90,3 +90,4 @@ Each item cites the docs page it comes from.
 - `check_browser_support`: whether the in-browser engine of the LAMMPS Web GUI can run the script.
 - `list_templates`, `get_template`, `list_examples`, `get_example`: complete scripts to start from.
 - `generate_cmake_build`: a build script for a local LAMMPS with the packages a script needs.
+- `read_guide`: this guide and the others (the browser engine, the script check, file formats, performance).

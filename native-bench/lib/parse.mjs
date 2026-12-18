@@ -17,6 +17,10 @@ const INTERLEAVED = [
   /^WARNING/,
   /^For more information see/,
   /^Removed\/inserted \d+\/\d+ bond particles\.$/,
+  // fix colvars when it writes its trajectory and state files (measured with native LAMMPS b332f28: the case
+  // fix/colvars prints these two lines between its thermo rows at every output step of the colvars module)
+  /^Synchronizing \(emptying the buffer of\) trajectory file "[^"]*"\.$/,
+  /^Saving collective variables state to "[^"]*"\.$/,
 ];
 
 /**

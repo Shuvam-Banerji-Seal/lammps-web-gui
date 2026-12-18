@@ -1,0 +1,20 @@
+# bench: the pressure of pair lj/cut/coul/cut/dielectric (w243de_efield_cutcoul with press and its components, then 10 nve steps): native sets no_virial_fdotr_compute, so the virial is the sum of the Pair::ev_tally_full tallies of the full list (the force on i only); x.f over those forces is not that sum when the dielectric constants of a pair differ
+# bench-packages: DIELECTRIC MOLECULE
+# bench-styles: pair:lj/cut/coul/cut/dielectric bond:harmonic fix:nve atom:dielectric
+# bench-inputs: w226cs_diel.data
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# From the repository's native-parity case tests/oracle/w265de_cutcoul_press.in.
+units           real
+atom_style      dielectric
+read_data       w226cs_diel.data
+pair_style      lj/cut/coul/cut/dielectric 0.2 8.0
+pair_coeff      * * 0.02 2.0
+bond_style      harmonic
+bond_coeff      1 100.0 1.5
+special_bonds   lj/coul 0.0 0.5 1.0
+thermo_style    custom step pe ecoul evdwl press pxx pyy pzz pxy pxz pyz
+thermo_modify   format float %.15g
+fix             1 all nve
+timestep        0.5
+thermo          2
+run             10

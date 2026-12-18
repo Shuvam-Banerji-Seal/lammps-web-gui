@@ -1,0 +1,29 @@
+# bench: LJ fluid with two masses, Muller-Plathe kinetic-energy exchange (fix thermal/conductivity z 8 swap 2), thermo f_tc and per-atom state
+# bench-styles: pair:lj/cut fix:nve fix:thermal/conductivity region:block atom:atomic
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: thermal/conductivity draws its random numbers per MPI rank
+# From the repository's native-parity case tests/oracle/w11gk_thermcond.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 4 0 4 0 4
+create_box      2 box
+create_atoms    1 box
+mass            1 1.0
+mass            2 2.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+group           half id 1:256:2
+set             group half type 2
+velocity        all create 1.44 87287 loop all
+pair_style      lj/cut 2.5
+pair_coeff      * * 1.0 1.0 2.5
+timestep        0.002
+fix             1 all nve
+fix             tc all thermal/conductivity 10 z 8 swap 2
+thermo_style    custom step temp pe f_tc
+thermo_modify   format float %.15g
+thermo          10
+run             200

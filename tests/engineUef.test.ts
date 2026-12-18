@@ -108,3 +108,44 @@ describe('fix nvt/uef and npt/uef keywords', () => {
     expect(text.split('\n').filter((l) => /^H0\(\d,\d\) = /.test(l))).toHaveLength(9);
   });
 });
+
+/*
+ * A compute temp/uef or pressure/uef that the input defines itself finds its fix in init, as native
+ * ComputeTempUef::init and ComputePressureUef::init do (the first fix whose style matches ^n[vp]t/uef).
+ * Measured with native LAMMPS b332f28 on UEF_INPUT below: step 20 prints c_tu 0.400810619913746, c_pu
+ * -0.860305510516833, c_pu[1] -1.19568553367509, c_pu[2] -0.668912571998598, c_pu[3] -0.716318425876813,
+ * c_pu[4] 0.0253918764205866 and c_pt -0.860305510516833, with one warning for c_pt (The temperature used in compute
+ * pressure/ued is not of style temp/uef); without the fix, run 0 stops with Can't use compute temp/uef without
+ * defining a fix nvt/npt/uef.
+ */
+const UEF_SETUP = ['units lj', 'atom_style atomic', 'lattice fcc 0.8442', 'region box prism 0 4 0 4 0 4 0 0 0', 'create_box 1 box',
+  'create_atoms 1 box', 'mass 1 1.0', 'pair_style lj/cut 2.5', 'pair_coeff 1 1 1.0 1.0 2.5', 'neighbor 0.3 bin',
+  'neigh_modify every 1 delay 0 check yes', 'reset_atoms id sort yes', 'velocity all create 1.0 87287 loop geom'];
+
+const runUef = async (lines: string[]) => {
+  const events: { kind: string; [k: string]: unknown }[] = [];
+  const session = new Session({ emit: (e) => events.push(e as never), writeFile: () => {} });
+  await session.execute([...UEF_SETUP, ...lines, ''].join('\n')).catch(() => {});
+  return events;
+};
+
+describe('compute temp/uef and pressure/uef defined by the input', () => {
+  it('take the rotation of the fix nvt/uef, as native does', async () => {
+    const ev = await runUef(['fix 1 all nvt/uef temp 1.0 1.0 0.5 erate 0.05 -0.05', 'compute tu all temp/uef',
+      'compute pu all pressure/uef tu', 'compute pt all pressure/uef thermo_temp',
+      'thermo_style custom step c_tu c_pu c_pu[1] c_pu[2] c_pu[3] c_pu[4] c_pt', 'thermo 20', 'run 20']);
+    expect(ev.find((e) => e.kind === 'error')).toBeUndefined();
+    const rows = ev.filter((e) => e.kind === 'thermo').map((e) => e.row as Record<string, number>);
+    const last = rows[rows.length - 1];
+    const native: Record<string, number> = { c_tu: 0.400810619913746, c_pu: -0.860305510516833, 'c_pu[1]': -1.19568553367509,
+      'c_pu[2]': -0.668912571998598, 'c_pu[3]': -0.716318425876813, 'c_pu[4]': 0.0253918764205866, c_pt: -0.860305510516833 };
+    for (const [k, v] of Object.entries(native)) expect(Math.abs(last[k] - v), k).toBeLessThan(1e-9 * Math.max(1, Math.abs(v)));
+    const warnings = ev.filter((e) => e.kind === 'log').map((e) => String(e.text));
+    expect(warnings.filter((w) => w.includes('The temperature used in compute pressure/ued is not of style temp/uef'))).toHaveLength(1);
+  });
+
+  it('stop without a fix nvt/npt/uef', async () => {
+    const ev = await runUef(['compute tu all temp/uef', 'thermo_style custom step c_tu', 'run 0']);
+    expect(String(ev.find((e) => e.kind === 'error')?.message)).toContain("Can't use compute temp/uef without defining a fix nvt/npt/uef");
+  });
+});

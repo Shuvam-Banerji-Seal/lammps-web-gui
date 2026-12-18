@@ -78,6 +78,13 @@ export abstract class Compute {
   arrayAtom = new Float64Array(0);
   private epochScalar = -1;
   private epochVector = -1;
+  /**
+   * The step of the last evaluation of the global scalar and vector, as native's invoked_scalar and invoked_vector
+   * (-1 before the first): dump extxyz writes the thermo energy, temperature and stress of a step only when thermo
+   * already evaluated them on that step.
+   */
+  invokedScalar = -1;
+  invokedVector = -1;
   private epochArray = -1;
   private epochPeratom = -1;
   private epochLocal = -1;
@@ -120,6 +127,7 @@ export abstract class Compute {
   /** Cached evaluation entry points used by thermo, variables, fixes and dumps. */
   scalarValue(): number {
     if (!this.scalarFlag) throw new StyleError(`compute ${this.id} does not calculate a global scalar`);
+    this.invokedScalar = this.sys.state.step;
     if (this.epochScalar !== this.sys.epoch) {
       this.scalar = this.computeScalar();
       this.epochScalar = this.sys.epoch;
@@ -130,6 +138,7 @@ export abstract class Compute {
 
   vectorValues(): Float64Array {
     if (!this.vectorFlag) throw new StyleError(`compute ${this.id} does not calculate a global vector`);
+    this.invokedVector = this.sys.state.step;
     if (this.epochVector !== this.sys.epoch) {
       this.computeVector();
       this.epochVector = this.sys.epoch;
@@ -147,12 +156,14 @@ export abstract class Compute {
    */
   scalarOfStep(): number {
     const v = this.nhScalar;
+    this.invokedScalar = this.sys.state.step;
     return v && v.step === this.sys.state.step ? v.value : this.scalarValue();
   }
 
   /** The vector the same way (compute_pressure.cpp compute_vector, fix_nh.cpp "temperature->compute_vector()"). */
   vectorOfStep(): Float64Array {
     const v = this.nhVector;
+    this.invokedVector = this.sys.state.step;
     return v && v.step === this.sys.state.step ? v.value : this.vectorValues();
   }
 

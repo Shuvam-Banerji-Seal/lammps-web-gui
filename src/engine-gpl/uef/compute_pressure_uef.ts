@@ -10,7 +10,7 @@ import { ComputePressure } from '../../engine/compute/pressure';
 import { StyleError } from '../../engine/force/types';
 import type { System } from '../../engine/system';
 import { virialRot, zeroRot, type M3 } from './uef_utils';
-import { ComputeTempUef, type UefRotationSource } from './compute_temp_uef';
+import { ComputeTempUef, firstUefFix, type UefRotationSource } from './compute_temp_uef';
 
 /**
  * compute pressure/uef: the pressure tensor in the lab frame, P_rot = Q P Q^t, with the rotation matrix the fix holds.
@@ -27,6 +27,19 @@ export class ComputePressureUef extends ComputePressure {
 
   constructor(sys: System, id: string, group: string, args: string[]) {
     super(sys, id, group, args);
+  }
+
+  /**
+   * ComputePressureUef::init (src/UEF/compute_pressure_uef.cpp at b332f28): ComputePressure::init, then the first fix
+   * whose style matches ^n[vp]t/uef gives the rotation and the ext flags, with native's warning (its own spelling)
+   * when the temperature is not a temp/uef.
+   */
+  init(): void {
+    super.init();
+    this.source = firstUefFix(this.sys, 'pressure/uef');
+    this.extFlags = this.source.getExtFlags();
+    const t = this.tempId ? this.sys.compute(this.tempId) : null;
+    if (t && t.style !== 'temp/uef') this.sys.warn('The temperature used in compute pressure/ued is not of style temp/uef');
   }
 
   setSource(src: UefRotationSource): void {

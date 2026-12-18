@@ -1,0 +1,25 @@
+# bench: pair_style smatb (second-moment tight-binding) for fcc Ag with the cutoff polynomial, 108 atoms near 300 K
+# bench-packages: SMTBQ
+# bench-styles: pair:smatb pair:smatb/single fix:nve
+units           metal
+atom_style      atomic
+lattice         fcc 4.09
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 107.8682
+pair_style      smatb
+pair_coeff      1 1 2.88 10.35 4.178 0.210 1.818 4.07293506 4.70328104
+timestep        0.002
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 600.0 4928459 loop geom
+fix             1 all nve
+thermo_style    custom step temp pe etotal press pxx pyy pzz
+thermo_modify   format float %.15g
+thermo          10
+run             50
+pair_style      smatb/single
+pair_coeff      1 1 2.88 10.35 4.178 0.210 1.818 4.07293506 4.70328104
+run             50

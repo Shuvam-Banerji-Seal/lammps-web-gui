@@ -1,0 +1,36 @@
+# bench: fix damping/cundall with an atom-style variable scale (scale v_name) on finite-size spheres in contact
+# bench-packages: GRANULAR
+# bench-styles: pair:gran/hooke/history fix:damping/cundall fix:nve/sphere dump:custom region:block atom:sphere
+# bench-files: w228gs_cundall_var.dump
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10 filerel=1e-8
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: damping/cundall, gran/hooke/history draws its random numbers per MPI rank
+# From the repository's native-parity case tests/oracle/w228gs_cundall_var.in.
+units           lj
+atom_style      sphere
+comm_modify     vel yes
+boundary        p p p
+lattice         sc 0.8
+region          box block 0 4 0 4 0 4
+create_box      2 box
+create_atoms    1 box
+set             type 1 diameter 1.0
+set             group all density 1.0
+displace_atoms  all random 0.1 0.1 0.1 4321 units box
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 0.3 4242 loop geom
+set             group all omega 0.2 -0.1 0.3
+variable        g atom 0.5+0.5*cos(0.8*x-0.5*y)
+pair_style      gran/hooke/history 2000.0 NULL 50.0 NULL 0.5 0
+pair_coeff      * *
+timestep        0.002
+fix             1 all nve/sphere
+fix             2 all damping/cundall 0.2 0.1 scale v_g
+thermo_style    custom step pe ke
+thermo_modify   format float %.15g
+thermo          5
+dump            1 all custom 20 w228gs_cundall_var.dump id x y z vx vy vz tqx tqy tqz
+dump_modify     1 sort id format float %.15g
+run             20

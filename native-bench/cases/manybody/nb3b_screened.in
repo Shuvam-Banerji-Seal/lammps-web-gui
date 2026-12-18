@@ -1,0 +1,27 @@
+# bench: pair_style nb3b/screened with the real PSiO.nb3b.screened file (P, O, Si all mapped) on a random 60-atom P/O/Si box, NVE 30 steps
+# bench-packages: MANYBODY
+# bench-styles: pair:nb3b/screened fix:nve region:block atom:atomic
+# bench-potentials: PSiO.nb3b.screened
+# bench-compare: thermo=all atoms=all rel=1e-9 abs=1e-12
+# From the repository's native-parity case tests/oracle/w38nb3b_screened_random.in.
+units           metal
+dimension       3
+boundary        p p p
+atom_style      atomic
+region          box block 0 12 0 12 0 12
+create_box      3 box
+create_atoms    1 random 20 4711 box overlap 1.6 maxtry 200
+create_atoms    2 random 20 1357 box overlap 1.6 maxtry 200
+create_atoms    3 random 20 9133 box overlap 1.6 maxtry 200
+mass            * 28.0
+pair_style      nb3b/screened
+pair_coeff      * * PSiO.nb3b.screened P O Si
+timestep        0.0005
+fix             1 all nve
+thermo_style    custom step temp pe etotal press pxx pyy pzz pxy pxz pyz
+thermo_modify   format float %.15g
+thermo          10
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+run             30

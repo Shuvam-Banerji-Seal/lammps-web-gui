@@ -1,0 +1,25 @@
+# bench: LJ melt of 200 steps with restart 25; writing a restart forces a neighbor rebuild on that step
+# bench-styles: pair:lj/cut fix:nve region:block atom:atomic
+# bench-compare: thermo=all atoms=none rel=1e-9 abs=1e-12
+# From the repository's native-parity case tests/oracle/w40core_restart_lj.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 5 0 5 0 5
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 3.0 87287
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 10 delay 0 check yes
+fix             1 all nve
+restart         25 w40core.*.restart
+thermo_style    custom step temp pe ke etotal press
+thermo_modify   format float %.15g
+thermo          25
+run             200

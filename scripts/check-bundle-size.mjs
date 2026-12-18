@@ -10,7 +10,7 @@
  *                          structure viewer and three.js load when a 3D view
  *                          is first shown, so the first paint does not wait
  *                          for them)
- *   lazy JS    <= 445 KB  (code-split modules and small workers: three.js and
+ *   lazy JS    <= 430 KB  (code-split modules and small workers: three.js and
  *                          the structure viewer with its colour maps, quality
  *                          presets and scene effects (about 280 KB), the
  *                          compiler helper with its CMake option tables, the
@@ -46,12 +46,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { pageLoadedHostChunks } from './bundle-chunks.mjs';
 
 const DIST = new URL('../dist', import.meta.url).pathname;
 const ASSETS = join(DIST, 'assets');
 
 const INITIAL_BUDGET = 140 * 1024;
-const LAZY_BUDGET = 445 * 1024;
+const LAZY_BUDGET = 430 * 1024;
 const CHUNK_BUDGET = 300 * 1024;
 const ENGINE_BUDGET = 400 * 1024;
 const ENGINE_LAZY_CHUNK_BUDGET = 60 * 1024;
@@ -82,8 +83,8 @@ let nativeTests = 0;
 let failed = false;
 const rows = [];
 
-// A host-* chunk (engine code in the page build) with no engine-* twin in the worker build is shared with the
-// notebook UI (e.g. atoms.ts through engine/view), so the page loads it: it counts as lazy, not as the fallback.
+// A host-* chunk (engine code in the page build) that the page itself loads is shared with the page's own code
+// (e.g. atoms.ts through engine/view): it counts as lazy, not as the fallback (scripts/bundle-chunks.mjs).
 // The worker entry statically imports the engine chunks it shares with the lazy groups (engine-atoms, ...):
 // those load at start-up with it, so they count as engine, not as lazy styles.
 const staticImports = (name, seen = new Set()) => {
@@ -95,9 +96,11 @@ const staticImports = (name, seen = new Set()) => {
 };
 const workerEntry = readdirSync(ASSETS).find((n) => isEngine(n));
 const engineStartup = workerEntry ? staticImports(workerEntry) : new Set();
-const base = (name) => name.replace(/^(engine|host)-/, '').replace(/-[A-Za-z0-9_-]{8}\.js$/, '');
-const workerLazy = new Set(readdirSync(ASSETS).filter((n) => /^engine-/.test(n)).map(base));
-const isFallbackCopy = (name) => isEngineFallback(name) && (/^host-host-/.test(name) || workerLazy.has(base(name)));
+const pageHost = pageLoadedHostChunks(
+  readdirSync(ASSETS).filter((n) => n.endsWith('.js')),
+  (name) => readFileSync(join(ASSETS, name), 'utf8'),
+);
+const isFallbackCopy = (name) => isEngineFallback(name) && !pageHost.has(name);
 
 for (const name of readdirSync(ASSETS)) {
   if (!name.endsWith('.js')) continue;

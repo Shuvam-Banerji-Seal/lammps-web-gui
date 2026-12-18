@@ -1,0 +1,29 @@
+# bench: dump extxyz with dump_modify vel no, mass yes, time no and a stress tensor from thermo pressure components, in a tilted box
+# bench-packages: EXTRA-DUMP
+# bench-styles: dump:extxyz pair:lj/cut fix:nve
+# bench-files: traj.extxyz
+# bench-compare: thermo=all atoms=all filerel=2e-5 fileabs=1e-10
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box prism 0 4 0 4 0 4 0.5 0.0 0.3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.5
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 2.0 87287 loop geom
+# the dump writes every 10 steps and thermo every 20: the energy, temperature and stress words appear only on the
+# snapshots of the thermo output steps
+dump            d1 all extxyz 10 traj.extxyz
+dump_modify     d1 element Ar vel no mass yes time no
+fix             1 all nve
+thermo_style    custom step temp pe pxx pyy pzz pxy pxz pyz
+thermo_modify   format float %.15g
+thermo          20
+run             60

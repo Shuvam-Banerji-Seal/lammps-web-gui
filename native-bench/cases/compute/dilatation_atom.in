@@ -1,0 +1,37 @@
+# bench: peri/lps on a 6x6x6 cell block with sinusoidal initial velocities; dilatation and damage summed in thermo, bonds break
+# bench-packages: PERI
+# bench-styles: pair:peri/lps fix:nve compute:damage/atom compute:dilatation/atom compute:reduce region:block atom:peri
+# bench-compare: thermo=all atoms=all rel=1e-9 abs=1e-12
+# bench-skip-variants: omp2 mpi2-omp2
+# bench-skip-reason: Measured with native LAMMPS b332f28: the omp2, mpi2-omp2 runs drift from the native serial run beyond the tolerances (thermo: 44 values differ beyond rel 1e-7, abs 1e-9).
+# From the repository's native-parity case tests/oracle/w22peri_lps_block.in.
+units           si
+boundary        s s s
+atom_style      peri
+atom_modify     map array
+neighbor        0.0010 bin
+lattice         sc 0.0005
+region          target block 0 6 0 6 0 6 units lattice
+create_box      1 target
+create_atoms    1 box
+pair_style      peri/lps
+pair_coeff      * * 14.9e9 7.0e9 0.0015001 0.0005 0.25
+set             group all density 2200
+set             group all volume 1.25e-10
+variable        vx atom 60.0*sin(2000*y+0.3)
+variable        vy atom 60.0*cos(2500*z)
+variable        vz atom 60.0*sin(1800*x)
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all set v_vx v_vy v_vz units box
+fix             1 all nve
+compute         1 all damage/atom
+compute         2 all reduce sum c_1
+compute         3 all dilatation/atom
+compute         4 all reduce sum c_3
+timestep        1.0e-7
+thermo_style    custom step pe ke etotal c_2 c_4
+thermo_modify   format float %.15g norm no
+thermo          10
+run             100

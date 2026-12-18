@@ -1,0 +1,28 @@
+# bench: eFF CH4 (fixed boundaries) under fix nvt/eff: the Nose-Hoover chain on the nuclei and on the electron radial velocities, 20 steps from velocity create 300 K (examples/PACKAGES/eff/CH4 cut down)
+# bench-packages: EFF
+# bench-styles: pair:eff/cut fix:nvt/eff compute:property/atom compute:temp/eff atom:electron
+# bench-inputs: w63eff_ch4.data
+# bench-files: w63eff_ch4_nvt_er.dump
+# bench-compare: thermo=all atoms=all
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: w63eff_ch4_nvt_er.dump lists atoms in the order of the MPI ranks
+# From the repository's native-parity case tests/oracle/w63eff_ch4_nvt.in.
+units           electron
+newton          on
+boundary        f f f
+atom_style      electron
+read_data       w63eff_ch4.data
+pair_style      eff/cut 100.0
+pair_coeff      * *
+comm_modify     vel yes
+compute         effTemp all temp/eff
+compute         er all property/atom spin eradius ervel erforce
+thermo          5
+thermo_style    custom step pe ke temp
+thermo_modify   temp effTemp
+thermo_modify   format float %.15g
+velocity        all create 300.0 4928459 dist gaussian rot yes mom yes
+timestep        0.005
+fix             1 all nvt/eff temp 300.0 300.0 0.1
+run             20
+write_dump      all custom w63eff_ch4_nvt_er.dump id c_er[1] c_er[2] c_er[3] c_er[4] modify format float %.15g

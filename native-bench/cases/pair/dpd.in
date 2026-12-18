@@ -1,0 +1,30 @@
+# bench: pair dpd with its random force on, 60 atoms in 3d (many interacting pairs; the per-pair draws follow native's neighbor-list order)
+# bench-packages: DPD-BASIC
+# bench-styles: pair:dpd fix:nve region:block atom:atomic
+# bench-compare: thermo=all atoms=all rel=1e-12 abs=0
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2 omp2
+# bench-skip-reason: dpd draws its random numbers per MPI rank. Also measured with native LAMMPS b332f28: the omp2 run drifts from the native serial run beyond the tolerances (thermo: 21 values differ beyond rel 1e-7, abs 1e-9).
+# From the repository's native-parity case tests/oracle/w77dpd_noise_dpd3d.in.
+units        lj
+boundary     p p p
+atom_style   atomic
+dimension    3
+newton       on
+comm_modify  vel yes
+region       simBox block 0 5 0 5 0 5
+create_box   1 simBox
+create_atoms 1 random 60 4321 simBox
+mass         * 1.0
+pair_style   dpd 1.0 1.0 3854262
+pair_coeff   * * 25.0 4.5
+timestep     0.01
+run_style    verlet
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity all create 1.0 68768932
+thermo_style custom step time temp press pe ke
+thermo_modify format float %.15g
+thermo       10
+fix 1 all    nve
+run          50

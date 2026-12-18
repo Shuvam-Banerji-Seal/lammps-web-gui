@@ -1,0 +1,27 @@
+# bench: compute rattlers/atom type (contacts within the lj cutoff 1.5, a rattler has fewer than 3 contacts, up to 10 tries) on a fluid of 108 lj atoms (fcc 0.8442, velocity create 0.3), 10 steps of nve; the rattler flags are dumped at step 10 and their count is in thermo
+# bench-packages: EXTRA-COMPUTE
+# bench-styles: pair:lj/cut fix:nve compute:rattlers/atom dump:custom region:block atom:atomic
+# bench-files: w227xc_rattlers.dump
+# bench-compare: thermo=all atoms=none filerel=1e-12
+# From the repository's native-parity case tests/oracle/w227xc_rattlers_type.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 0.3 4242 loop geom
+pair_style      lj/cut 1.5
+pair_coeff      1 1 1.0 1.0 1.5
+compute         rat all rattlers/atom type 3 10
+dump            d1 all custom 10 w227xc_rattlers.dump id c_rat
+dump_modify     d1 sort id format float %.15g
+fix             1 all nve
+thermo_style    custom step pe c_rat
+thermo_modify   format float %.15g
+thermo          10
+run             10

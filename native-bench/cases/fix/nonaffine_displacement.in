@@ -1,0 +1,28 @@
+# bench: LJ fluid, fix nonaffine/displacement integrated (reference fixed at step 20, every 5 steps): the per-atom displacement written by dump custom
+# bench-packages: EXTRA-FIX
+# bench-styles: pair:lj/cut fix:nonaffine/displacement fix:nve dump:custom region:block atom:atomic
+# bench-files: nonaffine.dump
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# From the repository's native-parity case tests/oracle/w229xf_nonaffine.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 1.0 87287 loop all
+pair_style      lj/cut 2.5
+pair_coeff      * * 1.0 1.0 2.5
+timestep        0.002
+fix             1 all nve
+fix             2 all nonaffine/displacement 5 integrated fixed 20 z/min 0
+thermo_style    custom step temp pe etotal press
+thermo_modify   format float %.15g
+thermo          10
+dump            3 all custom 20 nonaffine.dump id f_2[1] f_2[2] f_2[3]
+dump_modify     3 sort id format float %.15g
+run             100

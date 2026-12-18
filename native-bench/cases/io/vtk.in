@@ -1,0 +1,25 @@
+# bench: dump vtk legacy file (.vtk) with id type vx vy vz fx fy fz on a 4x4x4 fcc lj crystal (256 atoms), every 10 to step 20
+# bench-packages: EXTRA-DUMP
+# bench-styles: pair:lj/cut fix:nve dump:vtk region:block
+# bench-files: dump0.vtk dump10.vtk dump20.vtk dump0_boundingBox.vtk dump10_boundingBox.vtk dump20_boundingBox.vtk
+# bench-compare: filerel=1e-7
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2
+# bench-skip-reason: Measured with native LAMMPS b332f28: the mpi2, mpi4, mpi2-omp2 runs drift from the native serial run beyond the tolerances (dump10.vtk: 1620 tokens differ).
+# From the repository's native-parity case tests/oracle/w196vtk_legacy.in.
+units           lj
+lattice         fcc 0.8442
+region          box block 0 4 0 4 0 4
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 1.44 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+fix             1 all nve
+dump            d all vtk 10 dump*.vtk id type vx vy vz fx fy fz
+thermo_style    custom step pe
+thermo_modify   format float %.15g
+run             20

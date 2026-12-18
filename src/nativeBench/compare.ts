@@ -241,6 +241,26 @@ export const compareDump = (name: string, refText: string | undefined, otherText
 };
 
 const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+/** A number inside a longer token. */
+const NUMBER_IN = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+
+/**
+ * A token with numbers inside it, split into its words and numbers: dump yaml writes "-2.77049974358," and dump extxyz
+ * "Potential_energy=-631.1745506517108" and "Stress="-4.53 ...", whose numbers are compared within the tolerance like
+ * any other (measured with native LAMMPS b332f28: two runs that differ in the last digits of a sum differ there).
+ */
+const splitNumbers = (t: string): string[] => {
+  if (NUMBER.test(t)) return [t];
+  const out: string[] = [];
+  let last = 0;
+  for (const m of t.matchAll(NUMBER_IN)) {
+    if (m.index > last) out.push(t.slice(last, m.index));
+    out.push(m[0]);
+    last = m.index + m[0].length;
+  }
+  if (last < t.length) out.push(t.slice(last));
+  return out;
+};
 
 /**
  * A text file written by a case, token by token: numbers within the file tolerance, words exactly. The title line of
@@ -279,7 +299,7 @@ export const compareTextFile = (name: string, refText: string | undefined, other
     // was made, not what it computed
     s = s.replace(/(#\s*[\w/.-]+?)\/(?:omp|opt|gpu|intel|kk(?:\/host|\/device)?)\b/g, '$1');
     // comment lines of fix ave/* output name the fix and its keywords; "# Time-averaged data for fix ..." stays
-    return s.split(/\s+/).filter(Boolean);
+    return s.split(/\s+/).filter(Boolean).flatMap(splitNumbers);
   };
   const a = prep(refText), b = prep(otherText);
   if (a.length !== b.length) return { name, ok: false, detail: `${b.length} tokens vs ${a.length} in the reference` };

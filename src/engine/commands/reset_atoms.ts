@@ -1,4 +1,4 @@
-import type { Handler } from './args';
+import type { Ctx, Handler } from './args';
 import { int, yesno, initializing, missingArgs } from './args';
 import { StyleError } from '../force/types';
 import { hasMolecule, isMolecularStyle, isTemplateStyle, nativeOrder } from '../atoms';
@@ -57,6 +57,15 @@ const STORES_IDS = (style: string): boolean =>
   style === 'shake' || style === 'rattle' || /^rigid(\/n[a-z]+)?\/small$/.test(style) || style === 'cmap'
   || style === 'amoeba/bitorsion' || style === 'amoeba/pitorsion' || style === 'PERI_NEIGH' || style === 'SMD_TLSPH_NEIGHBORS';
 
+/**
+ * Native lmp->init() as reset_atoms calls it: the thermo output's own computes exist from the start in native
+ * (Output's constructor), so the engine makes them first, as a run does.
+ */
+const systemInit = (sys: System, run: Ctx['run']): void => {
+  run.ensureThermoComputes(sys);
+  run.initRun(sys);
+};
+
 /** Union-find over atom indices (path halving). */
 class Sets {
   private readonly parent: Int32Array;
@@ -105,7 +114,7 @@ export type SpatialSortHook = (x: Float64Array, n: number, dim: number) => numbe
  * id: contiguous IDs in native storage order (sort no), or in the spatial order (sort yes); the bonded topology is
  * renumbered with the atoms. Native calls domain->pbc() before either (reset_atoms_id.cpp, command()).
  */
-const resetIds = (sys: System, args: string[]): void => {
+const resetIds = ({ sys, run }: Ctx, args: string[]): void => {
   // As native LAMMPS does (src/reset_atoms_id.cpp at b332f28, ResetAtomsID::command): the box, no fix that stores atom
   // IDs, then the words in order (sort is the only keyword; atoms always have IDs in the engine)
   boxFirst(sys, 'id');
@@ -118,6 +127,9 @@ const resetIds = (sys: System, args: string[]): void => {
     sorted = yesno(args[k + 1], 'reset_atoms id sort');
     k += 2;
   }
+  // As native LAMMPS does (src/reset_atoms_id.cpp at b332f28): "lmp->init();" after the keywords, so a missing mass or
+  // pair coefficient stops the command as it stops a run
+  systemInit(sys, run);
   const s = sys.state;
   sys.pbc();
   const order = sorted ? gplHook<SpatialSortHook>('reset_atoms')(s.x, s.n, s.dimension) : nativeOrder(s);
@@ -141,7 +153,7 @@ const resetIds = (sys: System, args: string[]): void => {
  * image group-ID: per fragment (bonds over the whole topology) the image flags of the group's atoms are shifted by
  * floor((max + min) / 2) of the fragment's flags in each dimension (measured, see the header).
  */
-const resetImages = (sys: System, args: string[]): void => {
+const resetImages = ({ sys, run }: Ctx, args: string[]): void => {
   const name = args[0];
   // As native LAMMPS does (src/reset_atoms_image.cpp ResetAtomsImage::command at b332f28): the box, an atom style that
   // allows bonds, then the one argument and its group
@@ -152,6 +164,8 @@ const resetImages = (sys: System, args: string[]): void => {
   if (args.length > 1) throw new StyleError(`Unknown reset_atoms image keyword: ${args[1]}`);
   if (sys.groups.find(name) < 0) throw new StyleError(`Could not find reset_atoms image group ${name}`);
   const bit = sys.groupBit(name);
+  // As native LAMMPS does (src/reset_atoms_image.cpp at b332f28): "lmp->init();" once the group is found
+  systemInit(sys, run);
   const sets = new Sets(s.n);
   for (const [ia, ib] of bondPairs(sys, activeBonds(s))) sets.union(ia, ib);
   const roots = new Int32Array(s.n);
@@ -178,7 +192,7 @@ const resetImages = (sys: System, args: string[]): void => {
  * rank + offset (offset -1: the largest molecule ID of the atoms outside the group), compress no gives the
  * smallest atom ID of the unit. Atoms with no bond at all are singles: 0 unless single yes.
  */
-const resetMol = (sys: System, args: string[]): void => {
+const resetMol = ({ sys, run }: Ctx, args: string[]): void => {
   const name = args[0];
   // As native LAMMPS does (src/reset_atoms_mol.cpp ResetAtomsMol::command at b332f28): the box, a molecular system
   // (Atom::MOLECULAR: not atom_style template), the group-ID, the keywords in order, then the group (create_computes)
@@ -199,6 +213,9 @@ const resetMol = (sys: System, args: string[]): void => {
     }
     k += 2;
   }
+  // As native LAMMPS does (src/reset_atoms_mol.cpp at b332f28): "lmp->init();" after the keywords, before the group
+  // lookup of create_computes
+  systemInit(sys, run);
   if (sys.groups.find(name) < 0) throw new StyleError(`Could not find reset_atoms mol group ${name}`);
   const bit = sys.groupBit(name);
   const pairs = bondPairs(sys, activeBonds(s));
@@ -237,11 +254,11 @@ const resetMol = (sys: System, args: string[]): void => {
 };
 
 /** reset_atoms property arguments (id, image or mol). */
-const resetAtoms: Handler = ({ sys }, a) => {
+const resetAtoms: Handler = (ctx, a) => {
   const prop = a[0];
-  if (prop === 'id') resetIds(sys, a.slice(1));
-  else if (prop === 'image') resetImages(sys, a.slice(1));
-  else if (prop === 'mol') resetMol(sys, a.slice(1));
+  if (prop === 'id') resetIds(ctx, a.slice(1));
+  else if (prop === 'image') resetImages(ctx, a.slice(1));
+  else if (prop === 'mol') resetMol(ctx, a.slice(1));
   // native Input::meta finds no RESET_ATOMS_<word> command and the line is an unknown command
   else throw new StyleError(`Unknown command: reset_atoms ${a.join(' ')}`);
 };

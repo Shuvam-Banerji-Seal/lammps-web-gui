@@ -53,8 +53,9 @@ rendering).
 Lighting is pure three.js lights; the optional environment lighting uses
 three's procedural `RoomEnvironment` (no HDR files are fetched). Labels use
 canvas-drawn textures, and styling ships in the bundle (no Tailwind CDN). The
-one third-party request is the Google Fonts stylesheet (Inter, JetBrains Mono),
-loaded without blocking first paint.
+only third-party service is Google Fonts (Inter, JetBrains Mono): the stylesheet
+from `fonts.googleapis.com` and the font files from `fonts.gstatic.com`, loaded
+without blocking first paint.
 
 ## v2.2 additions
 

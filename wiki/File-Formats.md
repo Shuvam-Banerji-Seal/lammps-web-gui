@@ -55,7 +55,7 @@ Also parsed:
   (`units = lj`, as `write_data` writes it), or, with no units named, the
   masses look like lj reduced masses (all ≤3.5 and whole quarters, such as 1
   or 0.5), a mass names no element; only the comment can
-- A type whose element nothing names stays unknown (drawn in a distinct
+- A type whose element is not named anywhere stays unknown (drawn in a distinct
   colour, set it in the viewer's **Elements** tab); a type number is never read
   as an atomic number
 - **Bonds** come from the `Bonds` section; other sections (Velocities,

@@ -27,24 +27,30 @@ with a fork after `run` that picks what gets written out.
 
 ## Forking
 
-Hover any card in the flowchart and click the branch icon, or use **Fork** in
-the toolbar, or **Fork a concept here…** from any `connect` pill.
+Hover (or select) any main-line card in the flowchart and click the branch
+icon, or use **Fork a concept here…** from any `connect` pill, or press `B`.
+**Fork** in the toolbar forks at the end of the pipeline.
 
 The new concept is seeded with a **copy of the rest of your pipeline**. That is
 deliberate: you almost always want to *vary* what you already have, not start
 from an empty tail. Edit the copy — change a fix, retune a parameter, add a
 second run — and the main line is untouched.
 
-Adding a concept with the **+** button on a fork row instead starts it empty,
-for when the variant really is a different ending.
+Adding a concept with the **+** button on a fork row (or beside a fork in the
+**Concepts** bar) instead starts it empty, for when the variant really is a
+different ending.
+
+Branching works on the flowchart, so it is off while the script is in manual
+(**Override**) mode: the Concepts bar is hidden and `B` does nothing.
 
 ## Switching
 
 The **Concepts** bar above the canvas and the **fork row** inside it both show
-`Main line` plus a chip per concept. Click one and everything follows it at
-once:
+the main line (`Main` / `Main line`) plus a chip per concept; `[` and `]` cycle
+through them. Click one and everything follows it at once:
 
-- the generated script (`Script` view, **Copy**, **Download**),
+- the generated script (`Script` view, **Copy**, **Download**, **Run in
+  Notebook**),
 - the **Script check** diagnostics,
 - the **SVG / PNG** export, which marks the fork with a decision diamond,
   rails the concept's cards in amber and names the taken concept in its
@@ -70,8 +76,9 @@ it re-anchors to the step before, or to the very start.
 ## Everything is undoable
 
 Forking, switching, promoting, renaming and deleting all go through the normal
-history — `Ctrl+Z` / `Ctrl+Shift+Z`. The whole multi-tab workspace, branches
-included, is persisted to `localStorage`, so a reload brings your concepts back.
+history — `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). The whole multi-tab
+workspace, branches included, is persisted to `localStorage`, so a reload
+brings your concepts back.
 
 ## Worked example
 

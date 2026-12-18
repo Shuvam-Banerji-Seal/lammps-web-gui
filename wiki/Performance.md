@@ -6,9 +6,10 @@ How LAMMPS Web GUI stays smooth on large systems.
 
 | Object | Strategy | Cost |
 |---|---|---|
-| Atoms | single `THREE.InstancedMesh`, per-instance color+matrix | **1 draw call** |
-| Bonds | single `InstancedMesh` of half-bond cylinders (2 instances/bond) | **1 draw call** |
-| Labels | canvas-texture sprites, hard-capped at 400 | ≤400 |
+| Atoms | single `THREE.InstancedMesh`, per-instance color+matrix (spheres, or cubes in the Cubes representation) | **1 draw call** |
+| Atoms as points | Points, Flat discs and Lines draw every atom as one point of a single `THREE.Points` | **1 draw call** |
+| Bonds | single `InstancedMesh` of half-bond cylinders (2 instances/bond); in the Lines representation one `LineSegments` | **1 draw call** |
+| Labels | canvas-texture sprites, drawn only for structures of ≤400 atoms | ≤400 |
 | Box | one `LineSegments` geometry | 1 |
 
 Legacy versions created one mesh per bond — a 10k-bond system paid 10k draw
@@ -16,37 +17,53 @@ calls. Everything is instanced now.
 
 ## Parsing
 
-Bond inference for XYZ/CIF uses a uniform spatial hash grid: atoms are
-bucketed into cubic cells sized to the maximum bond cutoff, and each atom
-only tests the 27 adjacent buckets. Complexity drops from O(n²) all-pairs to
-O(n·k). A 10k-atom water box infers bonds in well under 100 ms (covered by a
-regression test).
+Bond inference (XYZ, CIF, and the first frame of a dump; also again when you
+give a type an element) uses a uniform spatial hash grid: atoms are bucketed
+into cubic cells sized to the maximum bond cutoff, and each atom only tests the
+27 adjacent buckets. Complexity drops from O(n²) all-pairs to O(n·k). A
+regression test holds a 10k-atom grid under 2 s. CIF files and dumps above
+30 000 atoms skip bond inference.
 
 ## Rendering quality ladder
 
-| System size | Sphere segments | Device pixel ratio | Shadows |
+The viewer's quality setting (Low, Auto, High, Ultra; Auto is the default)
+scales the sphere tessellation, the device pixel ratio and the shadows with the
+system size (`src/services/atomStyle.ts`). Auto:
+
+| System size | Sphere segments | Device pixel ratio | Shadows (when on) |
 |---|---|---|---|
-| ≤ 1 000 atoms | 32 | up to 2.0× | on |
-| ≤ 10 000 | 20 | up to 1.5× | on |
-| > 10 000 | 12 | up to 1.25× | off (>8k) |
+| ≤ 1 000 atoms | 32 | 1–2× | cast |
+| ≤ 5 000 | 20 | 1–2× | cast |
+| ≤ 10 000 | 20 | 1–1.5× | cast up to 8 000 atoms |
+| ≤ 20 000 | 12 | 1–1.5× | off |
+| ≤ 30 000 | 12 | 0.75–1.25× | off |
+| > 30 000 | 8 | 0.75–1.25× | off |
 
-Antialiasing switches off beyond 20k atoms; screenshots still work because the
-canvas keeps `preserveDrawingBuffer`.
+The other settings move the same thresholds: Low uses 16/12/8/6 segments, a
+0.75–1× pixel ratio and shadows up to 2 000 atoms; High 48/32/20/12 segments,
+1–2× and 4k shadow maps up to 20 000 atoms; Ultra 64/48/32/20 segments,
+supersampling at 2–3× and shadows up to 50 000 atoms.
 
-## No runtime network fetches
+Antialiasing switches off beyond 20k atoms, and a structure of more than 20k
+atoms loads with auto-rotation off (one static frame instead of continuous
+rendering).
 
-Lighting is pure three.js lights (no HDR environment files), labels use
-canvas-drawn textures (no webfonts), styling ships in the bundle (no Tailwind
-CDN). First paint depends only on this repo's own static assets.
+## Few runtime network fetches
+
+Lighting is pure three.js lights; the optional environment lighting uses
+three's procedural `RoomEnvironment` (no HDR files are fetched). Labels use
+canvas-drawn textures, and styling ships in the bundle (no Tailwind CDN). The
+one third-party request is the Google Fonts stylesheet (Inter, JetBrains Mono),
+loaded without blocking first paint.
 
 ## v2.2 additions
 
 | Mechanism | Effect |
 |---|---|
-| Web Worker parsing | File text is parsed off the main thread — the UI stays interactive while 100k-atom files process. Falls back to synchronous parsing when Workers are unavailable. |
+| Web Worker parsing | File text is parsed off the main thread — the UI stays interactive while 100k-atom files process. Falls back to synchronous parsing when Workers are unavailable. A worker that crashes or fails to load is dropped: the parses it held fall back to the main thread and the next file starts a fresh worker. |
 | Split matrix/color effects | Instance matrices rewrite only when positions or radius inputs change; toggling materials/labels/lighting costs zero per-atom work. |
 | `computeBoundingSphere()` | Both instanced meshes derive true bounds from instance placements, so frustum culling stays correct when zoomed in. |
-| FPS-adaptive DPR (PerformanceMonitor) | Sustained frame drops lower the device-pixel-ratio ceiling by up to 40%, recovering automatically. |
+| FPS-adaptive DPR (PerformanceMonitor) | At the Auto and Low qualities, sustained frame drops lower the device pixel ratio by 40%, recovering automatically. |
 | Hover picking guard | Per-move raycasting switches off beyond 50,000 atoms; orbit/zoom remain unaffected. |
 | No `preserveDrawingBuffer` | Screenshots force an explicit render before capture instead of keeping the drawing buffer alive every frame. |
 
@@ -65,8 +82,36 @@ CDN). First paint depends only on this repo's own static assets.
 | Stable camera radius | The framing radius is keyed on the simulation box, not on `data` identity. Playback previously rescanned every atom per frame and handed the camera a slightly different radius each time — the view visibly pumped. |
 | No argument spreading | `computeSpeedDistribution` / `computeDensityProfile` used `Math.min(...atoms.map(...))`, which throws `RangeError` past the engine's argument limit — the bundled 60k example was already near it. Both now track their extent in one pass; regression-tested at 200 000 atoms. |
 
+## Rendering only when needed
+
+The canvas renders on demand: frames are drawn while you interact, while
+auto-rotation or a trajectory plays, or while a video is recorded, and none
+when the view is idle. The viewer and the notebook stay mounted behind another
+module once opened, so a loaded trajectory or a running simulation survives a
+module switch; a hidden canvas draws nothing until its module is shown again.
+
+## The notebook engine
+
+The MD Notebook's engine runs in its own Web Worker, so the page stays
+responsive during a run. On a cross-origin isolated page (the site isolates
+itself with a service worker, `public/coi-sw.js`) it runs the pair term, the neighbor search and the costlier bonded terms on
+shared-memory CPU threads; without isolation, extra CPU threads speed up plain
+`lj/cut` only. WebGPU, where the browser has it, runs the forces of the
+supported styles on the GPU. Rarely used styles load on first use. The details
+and the measurements are in the
+[browser engine guide](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/blob/main/docs/design/notebook.md).
+
 ## Bundle budget
 
-CI fails if gzipped JS exceeds **420 KB total** or any single chunk exceeds
-**300 KB** (`scripts/check-bundle-size.mjs`). Current usage: ~392 KB total
-across 6 chunks, including two Web Workers.
+The 3D viewer and three.js are loaded only when a 3D view is first shown, so the
+first paint of the Script Builder does not wait for them. CI fails
+(`scripts/check-bundle-size.mjs`) if the gzipped JS exceeds:
+
+| Budget | Covers |
+|---|---|
+| **140 KB** initial | what `index.html` loads: React, the app shell and the Script Builder |
+| **445 KB** lazy | three.js and the viewer, the compiler helper, the file parsers, the notebook UI, the browser-storage panel, the engine client and the small workers |
+| **400 KB** engine | the notebook's engine worker (its main-thread fallback copy is counted once) |
+| **60 KB** each | the engine's lazily loaded style chunks |
+| **20 KB** | the Native Tests module |
+| **300 KB** | any single chunk outside the engine |

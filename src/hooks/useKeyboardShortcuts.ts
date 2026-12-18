@@ -179,7 +179,7 @@ export const SHORTCUT_CATALOG: { keys: string; action: string }[] = [
   { keys: ', / .', action: 'Previous / next trajectory frame' },
   { keys: 'P', action: 'Play / pause trajectory playback' },
   { keys: 'G', action: 'Cycle lighting preset' },
-  { keys: 'T', action: 'Toggle dark / light theme' },
+  { keys: 'T', action: 'Next colour theme (five themes)' },
   { keys: 'O', action: 'Toggle sidebar' },
   { keys: 'S', action: 'Save PNG screenshot' },
   { keys: 'H or ?', action: 'Show this help' },

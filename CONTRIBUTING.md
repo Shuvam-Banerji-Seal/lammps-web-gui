@@ -22,12 +22,16 @@ By participating you agree to abide by our
 ```bash
 git clone https://github.com/Shuvam-Banerji-Seal/lammps-web-gui.git
 cd lammps-web-gui
-npm install        # Node >= 20, npm >= 10 recommended
+npm install        # Node 22 or 24 (the versions CI tests), npm >= 10 recommended
 npm run dev        # dev server at http://localhost:5173
-npm test           # vitest suite (parsers, generator, validator, branching)
+npm test           # vitest suite (a few minutes: parsers, generator, validator, branching, the MD engine and its native-LAMMPS oracle cases)
 npm run typecheck  # tsc --noEmit
-npm run build      # production build (tsc && vite build)
+npm run build      # production build (tsc && vite build && node mcp/build.mjs: the app, the static pages and the MCP server)
+npm run check:size # gzip bundle budgets (scripts/check-bundle-size.mjs)
 ```
+
+[`AGENTS.md`](AGENTS.md) maps the source tree and lists the rules the tests
+enforce; read it before changing the MD engine.
 
 ## Branch protection and the PR flow
 
@@ -46,7 +50,7 @@ A PR can merge when:
 
 | Gate | What it means |
 |---|---|
-| `verify (node 22)` / `verify (node 24)` | typecheck, 250+ unit tests, `npm audit --audit-level=high`, production build and the bundle-size budget, on both active Node lines |
+| `verify (node 22)` / `verify (node 24)` | typecheck, the whole vitest suite (about 26,000 tests in 673 files), `npm audit --audit-level=high`, production build and the bundle-size budget, on both active Node lines |
 | `commit-conventions` | the **PR title** is a conventional commit — it becomes the squash commit subject |
 | `dependency-review` | no new high-severity advisories, and no copyleft dependency that would conflict with this project's licence |
 | `codeql (javascript-typescript)` | static analysis finds no new security or quality alerts |
@@ -136,6 +140,27 @@ file that fails (strip large structures down to the smallest failing case).
 
 1. Create `services/<fmt>Parser.ts` exporting `(data: string) => MoleculeData`.
 2. Resolve elements through `getAtomicNumberFromSymbol` so CPK colors work.
-3. Wire extension + content sniffing into `services/fileParser.ts`.
+3. Wire extension + content sniffing into `services/fileFormat.ts` (`detectFileFormat`,
+   `detectFormatFromContent`, `KNOWN_STRUCTURE_EXTENSIONS`) and the parser into
+   `services/fileParser.ts`.
 4. Add tests under `tests/`, including a minimal valid fixture inline.
-5. Update README format table + wiki.
+5. Update README format table + wiki (`wiki/File-Formats.md`, which is also published
+   as a site guide).
+
+## Changing the MD engine
+
+1. Read the LAMMPS C++ source (github.com/lammps/lammps at commit `b332f28`) for
+   the exact behaviour. Code translated from it goes only into
+   `src/engine-gpl/` (GPL-2.0, see [`src/engine-gpl/README.md`](src/engine-gpl/README.md));
+   the rest of `src/` is written independently and cites docs.lammps.org.
+2. Add native-parity oracle cases (`tests/oracle/<case>.in` and the fixture
+   written by `scripts/oracle/run-oracle.mjs`); AGENTS.md describes the headers
+   and the parity matrices.
+3. A command the engine does not support must stop with an `EngineError` that
+   names it, never be skipped silently.
+
+## Adding a Native Tests case
+
+See [`native-bench/README.md`](native-bench/README.md): a case is an input under
+`native-bench/cases/<category>/` with `# bench-…` headers, and
+`tests/nativeBench/` runs every case on the web engine.

@@ -19,7 +19,7 @@ npm test             # vitest run — the whole suite (~7000 tests, a few minute
 npx vitest run tests/<file>.test.ts   # one file
 npm run typecheck    # tsc --noEmit — must be clean
 npm run build        # tsc && vite build && node mcp/build.mjs (the MCP server and /mcp/ page into dist/)
-npm run check:size   # gzip budgets: 411 KB initial JS, 159 KB lazy (compiler helper, notebook UI, file parsers, storage panel, engine client, small workers incl. the pair-thread worker), 20 KB Native Tests module, 400 KB engine worker (+ its static engine-* chunks), 60 KB per lazy style chunk
+npm run check:size   # gzip budgets: 140 KB initial JS (React, app shell, Script Builder), 430 KB lazy (three.js and the structure viewer, compiler helper, notebook UI, file parsers, storage panel, engine client, small workers incl. the pair-thread worker, and the host-* engine chunks the page itself loads; scripts/bundle-chunks.mjs), 20 KB Native Tests module, 400 KB engine worker (+ its static engine-* chunks), 60 KB per lazy style chunk, 300 KB any other chunk
 ```
 
 There is no linter configured; `typecheck` is the static gate.

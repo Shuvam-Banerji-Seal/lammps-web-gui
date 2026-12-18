@@ -50,7 +50,7 @@ A PR can merge when:
 
 | Gate | What it means |
 |---|---|
-| `verify (node 22)` / `verify (node 24)` | typecheck, the whole vitest suite (about 26,000 tests in 673 files), `npm audit --audit-level=high`, production build and the bundle-size budget, on both active Node lines |
+| `verify (node 22)` / `verify (node 24)` | typecheck, the whole vitest suite (about 26,000 tests in 674 files), `npm audit --audit-level=high`, production build and the bundle-size budget, on both active Node lines |
 | `commit-conventions` | the **PR title** is a conventional commit — it becomes the squash commit subject |
 | `dependency-review` | no new high-severity advisories, and no copyleft dependency that would conflict with this project's licence |
 | `codeql (javascript-typescript)` | static analysis finds no new security or quality alerts |

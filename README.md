@@ -262,7 +262,7 @@ The full list is on the [Keyboard Shortcuts](wiki/Keyboard-Shortcuts.md) wiki pa
 - [three.js](https://threejs.org/) via [@react-three/fiber](https://docs.pmnd.rs/react-three-fiber) & [@react-three/drei](https://github.com/pmndrs/drei)
 - [Vite 8](https://vite.dev/) + [Tailwind CSS 4](https://tailwindcss.com/)
 - WebGPU compute shaders (WGSL) and Web Workers with `SharedArrayBuffer` for the MD engine
-- [Vitest](https://vitest.dev/) 5 — about 26,000 tests in 673 files: parsers, chemistry, catalog, import, the Native Tests suite, and native-LAMMPS oracle cases and parity matrices for the MD Notebook engine
+- [Vitest](https://vitest.dev/) 5 — about 26,000 tests in 674 files: parsers, chemistry, catalog, import, the Native Tests suite, and native-LAMMPS oracle cases and parity matrices for the MD Notebook engine
 - The app's own assets come from its own origin; the exceptions are the Inter and JetBrains Mono web fonts (from Google Fonts, `fonts.googleapis.com` and `fonts.gstatic.com`, loaded without blocking the first paint) and any URL a script fetches with the MD Notebook's `geturl` command (see [SECURITY.md](SECURITY.md)). Colors, lighting and environment reflections are all local.
 
 ## 💻 Development

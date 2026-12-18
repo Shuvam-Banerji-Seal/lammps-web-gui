@@ -93,6 +93,18 @@ export const KNOWN_STRUCTURE_EXTENSIONS: ReadonlySet<string> = new Set([
   'xyz', 'pdb', 'ent', 'cif', 'mmcif', 'lammpstrj', 'dump', 'data', 'lammps', 'lmp',
 ]);
 
+/** Extensions read by their content (chooseUploadFormat sniffs them): plain text, and dump yaml and dump cfg files. */
+export const SNIFFED_STRUCTURE_EXTENSIONS: readonly string[] = ['txt', 'yaml', 'yml', 'cfg'];
+
+/**
+ * The `accept` list of the Structure Viewer's file picker: every extension the viewer reads by name or by content,
+ * and `.gz` (a gzipped file opens under its name without .gz). Drag and drop takes any name; this keeps the picker in
+ * step with it for the documented extensions.
+ */
+export const VIEWER_FILE_ACCEPT: string = [...KNOWN_STRUCTURE_EXTENSIONS, ...SNIFFED_STRUCTURE_EXTENSIONS, 'gz']
+  .map((e) => `.${e}`)
+  .join(',');
+
 /**
  * Format for a file: trusted structure extensions keep their extension mapping; a generic (.txt) or unknown extension
  * is sniffed from the content, so a plain-text XYZ file or a dump named dump.melt is not forced through the LAMMPS

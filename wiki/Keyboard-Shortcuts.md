@@ -24,9 +24,9 @@ On macOS `Cmd` works in place of `Ctrl`.
 
 Shortcuts are ignored while a text field, number field, `<select>` or the
 manual-script editor has focus, so typing never triggers them, and while a
-modal dialog (the About box, the insert dialog) has focus. The single-key
-shortcuts also ignore `Alt` and `Ctrl`/`Cmd` combinations, so browser and
-system shortcuts pass through.
+modal dialog (the About box, the insert dialog, the browser storage drawer)
+has focus. The single-key shortcuts also ignore `Alt` and `Ctrl`/`Cmd`
+combinations, so browser and system shortcuts pass through.
 
 See [[Concept Branching]] for what `B` and `[` / `]` operate on.
 

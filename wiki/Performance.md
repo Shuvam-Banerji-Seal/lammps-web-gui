@@ -111,7 +111,7 @@ first paint of the Script Builder does not wait for them. CI fails
 | Budget | Covers |
 |---|---|
 | **140 KB** initial | what `index.html` loads: React, the app shell and the Script Builder |
-| **445 KB** lazy | three.js and the viewer, the compiler helper, the file parsers, the notebook UI, the browser-storage panel, the engine client and the small workers |
+| **430 KB** lazy | three.js and the viewer, the compiler helper, the file parsers, the notebook UI, the browser-storage panel, the engine client, the small workers, and the engine chunks the page itself loads |
 | **400 KB** engine | the notebook's engine worker (its main-thread fallback copy is counted once) |
 | **60 KB** each | the engine's lazily loaded style chunks |
 | **20 KB** | the Native Tests module |

@@ -1,3 +1,4 @@
+import { GpuStandIn } from './gpuStandIn';
 import { describe, expect, it } from 'vitest';
 import { readH5, type H5Canon, type H5Node } from './h5read';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
@@ -208,17 +209,20 @@ const cases = allCases.filter((_, i) => i % ORACLE_SHARDS === shard);
 
 describe(`oracle parity with native LAMMPS (shard ${shard + 1}/${ORACLE_SHARDS})`, () => {
   for (const name of cases) {
-    it(name, async () => {
+    it(name, async (ctx) => {
       const text = readFileSync(join(CASES, `${name}.in`), 'utf8');
       const fx: Fixture = JSON.parse(readFileSync(join(FIX, `${name}.json`), 'utf8'));
       const o = options(text);
       const events: EngineEvent[] = [];
       const files = new Map<string, string>();
       const partitions = Number(directive(text, 'oracle-partitions')[0] ?? 1);
+      // ORACLE_GPU=1 (or =resident) runs the cases on the accelerated run loop with a stand-in for the GPU (gpuStandIn.ts);
+      // a case that stays on the CPU path there is skipped
+      const gpu = process.env.ORACLE_GPU ? new GpuStandIn({ resident: process.env.ORACLE_GPU === 'resident', maxAtoms: 1500 }) : undefined;
       const session = new Session({
         emit: (e) => events.push(e),
         writeFile: (n, t, ap, at) => files.set(n, applyFileWrite(files.get(n), t, ap, at)),
-      }, undefined, 0, partitions);
+      }, gpu, 0, partitions);
       // partitioned (non-NEB) cases: the other replicas' thermo rows and dumps are passed on (Session.recordPartitionOutput)
       session.recordPartitionOutput = fx.perPartition !== undefined;
       // a gzipped input travels as one character per byte, as the notebook uploads it (System.readFile inflates it)
@@ -242,6 +246,7 @@ describe(`oracle parity with native LAMMPS (shard ${shard + 1}/${ORACLE_SHARDS})
         const err = events.find((ev) => ev.kind === 'error');
         throw new Error(`engine failed: ${err && 'message' in err ? err.message : String(e)}`);
       }
+      if (gpu && gpu.calls === 0) ctx.skip('stays on the CPU path');
       if (fx.perPartition) {
         // each partition: its thermo rows (the rows carry the partition they were printed by) and its final atoms
         expect(fx.perPartition.length, 'partitions').toBe(partitions);

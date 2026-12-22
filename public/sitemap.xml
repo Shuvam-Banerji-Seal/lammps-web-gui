@@ -4,19 +4,27 @@
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/</loc>
-    <lastmod>2026-10-17</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
       <image:loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/og-image.png</image:loc>
     </image:image>
     <video:video>
-      <video:thumbnail_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-film-poster.jpg</video:thumbnail_loc>
-      <video:title>LAMMPS Web GUI: molecular dynamics in your browser, true to LAMMPS (film)</video:title>
-      <video:description>Simulations run by the app's own engine (a granular pour, an oxDNA ring, micelles, a running crack, a solvated peptide), how a LAMMPS input runs in one browser tab, how the engine is checked against native LAMMPS, how it uses your own CPU threads and GPU, the five themes and the four modules.</video:description>
-      <video:content_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-film.mp4</video:content_loc>
-      <video:duration>167</video:duration>
-      <video:publication_date>2026-10-17</video:publication_date>
+      <video:thumbnail_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-ad.jpg</video:thumbnail_loc>
+      <video:title>LAMMPS Web GUI: squeeze water, see what it does (film)</video:title>
+      <video:description>Water between two sheets of graphene is squeezed in a browser tab: one molecular dynamics experiment and the app that runs it, from the notebook to the three layers the water ends in.</video:description>
+      <video:content_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-ad.mp4</video:content_loc>
+      <video:duration>86</video:duration>
+      <video:publication_date>2026-12-22</video:publication_date>
+    </video:video>
+    <video:video>
+      <video:thumbnail_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-tour.jpg</video:thumbnail_loc>
+      <video:title>LAMMPS Web GUI: the complete tour</video:title>
+      <video:description>A narrated tour of the Structure Viewer, the Script Builder, the MD Notebook, the Compiler Helper and the Native Tests, with a tutorial that builds water between two graphene sheets from an empty notebook.</video:description>
+      <video:content_loc>https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-tour.mp4</video:content_loc>
+      <video:duration>441</video:duration>
+      <video:publication_date>2026-12-22</video:publication_date>
     </video:video>
   </url>
   <url>

@@ -1,0 +1,11 @@
+exec(open(f'{FILM}/record/takes/nblib.py').read())
+bt = lambda t: f'[...document.querySelectorAll("button")].find((b) => b.offsetParent && b.textContent.trim() === "{t}")'
+if c.js('!!' + by_label('Hide profile.dat')): c.js(by_label('Hide profile.dat') + '.click()')
+if c.js('!!' + button('Show the run')): c.js(button('Show the run') + '.click()')
+cb = '[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === "Close")'; c.js(cb + '?.click()'); time.sleep(.5)
+R = bt('Render'); see(R, 60); d.move(W * .7, H * .7)
+k = Take('nb6'); k.cam(); time.sleep(.4)
+k.say('m01'); d.click(*c.at(R)); time.sleep(.9); k.cam(rect=(.79, .6), zoom=1.55); still('ren', 1100); k.at(.45); d.move(*c.at(by_label('Camera path'))); k.at(.62); d.move(*c.at(by_label('Colour atoms by'))); k.at(.8); d.move(*c.at(by_label('Output size'))); k.hush(.5); d.click(*c.at(by_label('Close render panel'))); k.cam(); time.sleep(.3)
+k.say('m03'); L = button('Download log'); see(L, 90); k.cam(rect=(.79, .7), zoom=1.5); d.move(*c.at(L)); k.at(.3); d.move(*c.at(button('Thermo CSV'))); k.at(.42); d.move(*c.at(button('Download all'))); k.at(.58); k.cam(MB, 1.35); d.click(*c.at(MB)); time.sleep(.3); d.move(*c.at(button('Save'))); k.at(.85); d.move(*c.at(button('Export…'))); k.hush(.4)
+k.say('m04'); d.click(*c.at(button('Open an example…'))); time.sleep(.6); k.cam(rect=(.5, .4), zoom=1.3); d.move(W * .5, H * .42); k.at(.25); d.scroll(40, steps=40, gap=.03); k.at(.5); still('exm', 1100); d.click(*c.at('[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === "Close")')); k.cam(); k.hush(.3)
+O = bt('Open in 3D Viewer'); see(O, 60); k.say('m02'); d.click(*c.at(O)); time.sleep(1.8); k.cam('document.querySelector("canvas")', 1.15); x, y = c.at('document.querySelector("canvas")'); d.move(x - 120, y + 60); d.drag(x + 160, y - 20, 1.8); k.end(1.8); still('v3', 1100)

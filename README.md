@@ -7,7 +7,8 @@
 *No install, no account, nothing uploaded · free for education and non-commercial research · attribution required · [commercial use needs a licence](COMMERCIAL.md)*
 
 [![Live Demo](https://img.shields.io/badge/▶_Open_the_app-shuvam--banerji--seal.github.io-blue?style=for-the-badge)](https://shuvam-banerji-seal.github.io/lammps-web-gui/)
-[![Watch the film on YouTube](https://img.shields.io/badge/▶_Watch_the_film-YouTube-red?style=for-the-badge&logo=youtube)](https://youtu.be/bqGnbRRuwa8)
+[![Watch the film](https://img.shields.io/badge/▶_Watch_the_film-86_seconds-e8730c?style=for-the-badge)](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-ad.mp4)
+[![Take the tour](https://img.shields.io/badge/▶_Take_the_tour-7_minutes-2f7fd6?style=for-the-badge)](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-tour.mp4)
 [![CI](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/ci.yml/badge.svg)](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/ci.yml)
 [![Deploy](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/deploy.yml/badge.svg)](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/deploy.yml)
 [![Native parity cases](https://img.shields.io/badge/native_LAMMPS_parity_cases-2753-brightgreen)](#-checked-against-native-lammps)
@@ -33,37 +34,31 @@ The notebook's engine is written in TypeScript for the browser. Its results are 
 
 ---
 
-## 🎬 Demo
+## 🎬 Watch
 
-[![LAMMPS in your browser: watch the LAMMPS Web GUI film on YouTube](public/videos/lammps-web-gui-thumbnail.jpg)](https://youtu.be/bqGnbRRuwa8)
+| The film: 86 seconds | The complete tour: 7 minutes |
+|---|---|
+| [![Squeeze water. See what it does. Three layers of water molecules between two sheets of graphene](public/videos/lammps-web-gui-ad.jpg)](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-ad.mp4) | [![LAMMPS Web GUI, the complete tour: build a real experiment, water between two sheets of graphene](public/videos/lammps-web-gui-tour.jpg)](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-tour.mp4) |
+| Water is trapped between two sheets of graphene and squeezed. What does it do? One experiment, and the app that answers it. | Every module, filmed with its narration, and the same experiment built from an empty notebook. |
 
-**▶ [Watch the film on YouTube (2 min 47 s, with chapters)](https://youtu.be/bqGnbRRuwa8)**, or the [MP4 with sound](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-film.mp4) (1920×1080, H.264/AAC; also in the repo at [`public/videos/lammps-web-gui-film.mp4`](public/videos/lammps-web-gui-film.mp4)).
+Both have English subtitles: [film](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-ad.vtt), [tour](https://shuvam-banerji-seal.github.io/lammps-web-gui/videos/lammps-web-gui-tour.vtt).
+**Chapters of the tour:** 0:18 first look · 0:49 Structure Viewer · 1:46 Script Builder · 2:31 MD Notebook · 4:04 the press ·
+5:05 the answer · 5:54 take it with you · 6:25 your own LAMMPS.
 
-<details><summary>Animated preview</summary>
+**Try the experiment yourself:** [`video/sim/graphene-water.in`](video/sim/graphene-water.in) is the input of both films, 480 water molecules
+(SPC/E) and a graphene lid pushed down with 100 MPa. Import it into the [MD Notebook](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=notebook), or run it with native LAMMPS: both
+give a gap of about 13 Å and three layers of water.
 
-[![LAMMPS Web GUI film: a granular pour, an oxDNA ring, micelles, a running crack and a solvated peptide simulated by the app's engine, then how the app works, how it is checked against native LAMMPS, how it uses your own CPU and GPU, its themes and its four modules](docs/videos/lammps-web-gui-film-preview.webp)](https://youtu.be/bqGnbRRuwa8)
-
-</details>
-
-*In seven parts:*
-
-- ***Cold open*** *— five simulations run by the app's own engine and rendered as 3D instanced atoms: a granular pour (2,814 spheres, `fix pour`, `gran/hooke/history`), a 74-base-pair oxDNA2 ring under Langevin dynamics, surfactants assembling into micelles, a crack running through a Lennard-Jones solid (8,141 atoms) and a CHARMM peptide in water (PPPM, SHAKE).*
-- ***How it works*** *— the pipeline in one browser tab: the Script Builder writes the input, the interpreter reads it line by line as LAMMPS does, styles load on first use, forces run on your device, the integrator steps and the 3D viewer shows the atoms. No server, no install, no upload.*
-- ***True to LAMMPS*** *— the script check that cites docs.lammps.org, the `examples/melt` thermo output printed digit for digit as native LAMMPS prints it, the native parity cases, the GPL-2.0 module of styles ported from the LAMMPS C++, and the C library math (`log`, `sin`, `cos`, `exp`, `pow`) ported from glibc, so the engine computes them as the native binary does rather than with the browser's `Math` functions, which differ between browser versions.*
-- ***Your hardware*** *— worker threads sharing one copy of the atoms (`SharedArrayBuffer`), and WebGPU compute shaders where the browser has them.*
-- ***Themes*** *— the five themes side by side.*
-- ***Tour*** *— the Script Builder, the CMake compiler helper, the Structure Viewer and the MD Notebook.*
-- ***End card*** *— a QR code that opens the app, and the links to the app, the source and the LAMMPS manual.*
-
-*Cut with [Remotion](https://www.remotion.dev/) and three.js, scored with original synthesized music. The app footage is the production build captured in headless Chromium.*
+*The app is filmed as it runs, waiting times are shortened and marked. The water and the graphene in the 3D scenes are the app's own
+simulation. Voice and music are computer-generated. How the films are made: [`video/`](video/README.md).*
 
 ## 📸 Screenshots
 
 ### MD Notebook — LAMMPS input running in the browser
 
-| Lennard-Jones melt: cells, thermo table, 3D view | Notebook with markdown notes and several cells |
+| Water pressed between two graphene sheets: cells, 3D view, the gap as a live chart | Its first cells: the atoms appear as soon as they are made |
 |---|---|
-| ![MD Notebook running a Lennard-Jones melt: input cells, thermo output table, 3D view of 500 atoms and the device panel](docs/screenshots/notebook-run.png) | ![MD Notebook with a markdown cell and several LAMMPS input cells](docs/screenshots/notebook-script.png) |
+| ![MD Notebook after pressing water between two graphene sheets: input cells, output, 3D view of 2592 atoms and a chart of the gap between the sheets](docs/screenshots/notebook-run.png) | ![MD Notebook with the cells that build two graphene sheets and the water between them, and the system in the 3D view](docs/screenshots/notebook-script.png) |
 
 <p align="center"><img src="docs/screenshots/notebook-monitor.png" width="360" alt="Device and performance panel: cores, memory, shared-memory threads, the engine Auto chose, steps per second and atom-steps per second"><br><em>Device and performance panel: what Auto chose and why, steps/s, ms/step and atom-steps/s.</em></p>
 
@@ -77,23 +72,23 @@ through the periodic cell and writes image flags, so every molecule stays whole.
 
 | Starter template with the generated script | Concept branching — one flowchart, several ideas |
 |---|---|
-| ![Script Builder with the LJ fluid template, generated LAMMPS input script and the script check](docs/screenshots/script-builder.png) | ![Script Builder flowchart with a concept branch forked after atom_style](docs/screenshots/flowchart-branching.png) |
+| ![Script Builder with the LJ fluid template, generated LAMMPS input script and the script check](docs/screenshots/script-builder.png) | ![Script Builder flowchart with a concept branch forked after velocity](docs/screenshots/flowchart-branching.png) |
 | **Script check — every rule cites docs.lammps.org** | **Starter templates** |
-| ![Script check panel showing an error with its docs.lammps.org link](docs/screenshots/script-check.png) | ![Starter pipeline templates menu: LJ fluid, EAM metal, ReaxFF, granular pouring, NEMD shear](docs/screenshots/templates-menu.png) |
-| **Flowchart overview** | **Compiler Helper — CMake build script for native LAMMPS** |
-| ![Script Builder overview with the command palette and flowchart](docs/screenshots/app-desktop.png) | ![Compiler Helper with the Materials / metals preset and the generated CMake build script](docs/screenshots/compiler-flags.png) |
+| ![Script check panel with a warning, a missing mass command, and its docs.lammps.org link](docs/screenshots/script-check.png) | ![Starter pipeline templates menu: LJ fluid, EAM metal, ReaxFF, granular pouring, NEMD shear](docs/screenshots/templates-menu.png) |
+| **Flowchart overview, Midnight theme** | **Compiler Helper — CMake build script for native LAMMPS** |
+| ![Script Builder in the dark Midnight theme with the command palette and flowchart](docs/screenshots/app-desktop.png) | ![Compiler Helper with the Materials / metals preset, KOKKOS for NVIDIA GPUs, an explained flag and the generated CMake build script](docs/screenshots/compiler-flags.png) |
 
 ### Structure Viewer — LAMMPS data and dump, XYZ, PDB, CIF
 
-| C60 with the sidebar | LAMMPS dump trajectory playback |
+| C60 and the example gallery | LAMMPS dump trajectory playback |
 |---|---|
-| ![Structure Viewer showing a C60 fullerene](docs/screenshots/viewer-c60.png) | ![Structure Viewer playing back a Lennard-Jones melt dump trajectory](docs/screenshots/viewer-dump-playback.png) |
-| **Trajectory analysis — RDF and MSD** | **Unit cell (NaCl, CIF)** |
-| ![Analysis tab with the radial distribution function and mean squared displacement of a LAMMPS dump](docs/screenshots/analysis-desktop.png) | ![NaCl crystal from a CIF file with its unit cell box](docs/screenshots/simulation-box.png) |
+| ![Structure Viewer showing a C60 fullerene beside the example gallery](docs/screenshots/viewer-c60.png) | ![Structure Viewer playing back grains poured into a box, coloured by speed](docs/screenshots/viewer-dump-playback.png) |
+| **Trajectory analysis — RDF and MSD** | **Unit cell (MOF-5, CIF)** |
+| ![Analysis tab with the radial distribution function and mean squared displacement of a LAMMPS dump](docs/screenshots/analysis-desktop.png) | ![The metal-organic framework MOF-5 from a CIF file with its unit cell box](docs/screenshots/simulation-box.png) |
 | **Keyboard shortcuts** | **Warm paper theme** |
 | ![Keyboard shortcut overlay of the Structure Viewer](docs/screenshots/shortcuts-overlay.png) | ![The app in the Warm paper theme](docs/screenshots/app-light.png) |
 
-<p align="center"><img src="docs/screenshots/viewer-representations.png" alt="The solvated peptide example in the Lines, Cubes, Glass and Flat discs representations"><br><em>Four of the ten representations on the solvated peptide example: Lines, Cubes, Glass and Flat discs (<kbd>V</kbd> cycles through all of them).</em></p>
+<p align="center"><img src="docs/screenshots/viewer-representations.png" alt="A DNA double helix as ball and stick, space fill, licorice and glass"><br><em>Four of the ten representations on a DNA double helix: Ball &amp; Stick, Space Fill, Licorice and Glass (<kbd>V</kbd> cycles through all of them).</em></p>
 
 ### On a phone
 

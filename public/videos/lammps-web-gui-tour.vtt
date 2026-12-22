@@ -1,0 +1,396 @@
+WEBVTT
+
+00:00:01.000 --> 00:00:04.594
+This is water, trapped between
+two sheets of graphene.
+
+00:00:04.624 --> 00:00:09.829
+By the end of this video, you will know
+how to build this simulation yourself,
+
+00:00:09.859 --> 00:00:10.970
+in a browser tab.
+
+00:00:11.550 --> 00:00:16.073
+There is nothing to install, no account,
+and your files never leave your
+
+00:00:16.103 --> 00:00:17.591
+computer. Let's open it.
+
+00:00:23.721 --> 00:00:28.981
+This is LAMMPS Web GUI. LAMMPS is one
+of the most widely used molecular
+
+00:00:29.011 --> 00:00:34.048
+dynamics codes in the world, and
+this page is a workbench around it.
+
+00:00:34.528 --> 00:00:38.132
+There are five modules along
+the top. You can build scripts,
+
+00:00:38.162 --> 00:00:42.129
+compile LAMMPS, look at structures,
+run simulations in a notebook,
+
+00:00:42.159 --> 00:00:44.855
+and test the results
+against your own LAMMPS.
+
+00:00:45.335 --> 00:00:48.158
+And there are several
+themes, light and dark.
+
+00:00:49.238 --> 00:00:53.922
+Let's warm up in the structure viewer.
+Its gallery has real simulations,
+
+00:00:53.952 --> 00:00:56.410
+molecules from biology, and materials.
+
+00:00:56.890 --> 00:01:01.011
+This is a crack running through
+a crystal. Colour is speed,
+
+00:01:01.041 --> 00:01:04.599
+so you can see sound waves
+racing ahead of the tip.
+
+00:01:06.079 --> 00:01:11.357
+Here is a piece of DNA. Drag to
+turn it, and scroll to come closer.
+
+00:01:12.437 --> 00:01:15.621
+You can change how atoms
+are drawn: ball and stick,
+
+00:01:15.651 --> 00:01:17.764
+space filling, licorice, and more.
+
+00:01:20.685 --> 00:01:24.378
+Click two atoms, and you get
+the distance between them.
+
+00:01:24.408 --> 00:01:26.273
+A third gives you the angle.
+
+00:01:27.553 --> 00:01:31.696
+For a trajectory, the analysis tab
+draws the radial distribution function,
+
+00:01:31.726 --> 00:01:35.023
+the mean squared displacement,
+and the speeds of the atoms.
+
+00:01:36.303 --> 00:01:43.091
+Your own files work the same way.
+Drop in a LAMMPS data file or dump,
+
+00:01:43.121 --> 00:01:45.462
+an XYZ, a PDB, or a CIF.
+
+00:01:46.342 --> 00:01:50.349
+Next, the script builder. If
+LAMMPS input is new to you,
+
+00:01:50.379 --> 00:01:52.512
+this is a good place to start.
+
+00:01:52.992 --> 00:01:56.231
+Pick a template, and it
+opens as a flowchart.
+
+00:01:56.261 --> 00:02:01.533
+Every box is one command. Click a box,
+and its settings appear as a form.
+
+00:02:02.513 --> 00:02:05.743
+On the left, you can search
+the whole command list,
+
+00:02:05.773 --> 00:02:07.660
+and add a step with one click.
+
+00:02:08.540 --> 00:02:11.817
+Would you like to compare
+two versions of an idea?
+
+00:02:11.847 --> 00:02:15.653
+Fork the pipeline, and each
+branch becomes its own script.
+
+00:02:17.695 --> 00:02:20.813
+The script check reads
+everything before you run it,
+
+00:02:20.843 --> 00:02:24.808
+and each finding points to the
+LAMMPS documentation it comes from.
+
+00:02:26.088 --> 00:02:30.474
+When it looks right, copy it, download
+it, or send it straight to the
+
+00:02:30.504 --> 00:02:31.050
+notebook.
+
+00:02:31.830 --> 00:02:35.297
+And this is the notebook,
+where the real work happens.
+
+00:02:35.327 --> 00:02:38.923
+Let's start with an empty one,
+and build our experiment.
+
+00:02:39.703 --> 00:02:45.008
+First, the graphene. We choose real
+units, so lengths are in angstroms.
+
+00:02:45.038 --> 00:02:48.088
+The box repeats in x and y, but not in z.
+
+00:02:48.768 --> 00:02:53.523
+This lattice is graphene: four carbon
+atoms in a small rectangular cell,
+
+00:02:53.553 --> 00:02:58.242
+one point four two angstroms apart.
+We repeat it sixteen by nine times.
+
+00:02:58.922 --> 00:03:03.196
+Then we keep two slices of it,
+twenty two angstroms apart.
+
+00:03:03.226 --> 00:03:04.606
+A floor, and a lid.
+
+00:03:05.286 --> 00:03:08.777
+Shift and Enter runs the
+cell. And there they are:
+
+00:03:08.807 --> 00:03:10.256
+two sheets of carbon.
+
+00:03:13.013 --> 00:03:16.313
+Now the water. LAMMPS reads
+a molecule from a file,
+
+00:03:16.343 --> 00:03:19.905
+so we write that file right
+here, with a print command.
+
+00:03:19.935 --> 00:03:24.411
+One oxygen, two hydrogens, their
+charges, and the bonds between them.
+
+00:03:25.191 --> 00:03:29.762
+We place four hundred and eighty
+of these molecules on a neat grid,
+
+00:03:29.792 --> 00:03:31.547
+each one turned at random.
+
+00:03:33.627 --> 00:03:38.481
+The third cell is the physics. How
+strongly the oxygens attract each other.
+
+00:03:38.511 --> 00:03:42.843
+How water sticks to carbon. And
+because electric charges reach far,
+
+00:03:42.873 --> 00:03:45.383
+a long range solver, set up for a slab.
+
+00:03:46.063 --> 00:03:51.488
+If you make a typing mistake, the run
+stops, tells you exactly what it did not
+
+00:03:51.518 --> 00:03:55.124
+recognise, and even suggests
+the right name. Fix it,
+
+00:03:55.154 --> 00:03:56.033
+and carry on.
+
+00:03:56.913 --> 00:04:00.415
+We hold the carbon still,
+and minimize the energy,
+
+00:04:00.445 --> 00:04:03.312
+so that no two atoms start out too close.
+
+00:04:04.592 --> 00:04:09.030
+Now the interesting part. We warm
+the water to three hundred kelvin,
+
+00:04:09.060 --> 00:04:12.776
+keep its molecules rigid, and
+turn the lid into a piston.
+
+00:04:13.356 --> 00:04:16.832
+Every carbon atom in the lid
+gets the same small push.
+
+00:04:16.862 --> 00:04:21.897
+Together, that is one hundred megapascals.
+About a thousand times the pressure
+
+00:04:21.927 --> 00:04:23.326
+of the air around you.
+
+00:04:24.006 --> 00:04:28.000
+We ask for the gap between
+the sheets in the output.
+
+00:04:28.030 --> 00:04:28.619
+And run.
+
+00:04:29.599 --> 00:04:32.652
+The page found the graphics
+card in this computer,
+
+00:04:32.682 --> 00:04:35.550
+so the forces between
+atoms are computed there.
+
+00:04:35.580 --> 00:04:38.140
+Without one, it uses your processor cores.
+
+00:04:38.820 --> 00:04:43.957
+Watch the grid. It melts almost at
+once, and the lid begins to fall.
+
+00:04:43.987 --> 00:04:45.933
+We have sped this part up.
+
+00:04:48.613 --> 00:04:52.691
+The gap closes from twenty two
+angstroms to less than thirteen,
+
+00:04:52.721 --> 00:04:55.950
+and then bounces back a
+little. That is the water,
+
+00:04:55.980 --> 00:04:56.798
+pushing back.
+
+00:04:58.478 --> 00:05:02.354
+Any column of the output can
+be plotted while it runs.
+
+00:05:02.384 --> 00:05:04.163
+Here is the gap, closing.
+
+00:05:05.443 --> 00:05:10.812
+One last cell: the measurement. We cut
+the space between the sheets into thin
+
+00:05:10.842 --> 00:05:14.037
+slices, and average how
+much water is in each.
+
+00:05:14.067 --> 00:05:16.841
+We also save the oxygen atoms to a file.
+
+00:05:18.347 --> 00:05:23.547
+When the run is done, that file loads
+back into the player with one click.
+
+00:05:24.627 --> 00:05:28.299
+Now open the trajectory analysis,
+choose the z direction,
+
+00:05:28.329 --> 00:05:31.481
+and look at this. The water
+is not spread evenly.
+
+00:05:31.511 --> 00:05:33.169
+It stands in three layers.
+
+00:05:35.049 --> 00:05:38.564
+This is the finer profile
+that our last cell wrote.
+
+00:05:38.594 --> 00:05:43.987
+Right against the carbon, the water is
+packed almost three times as densely as
+
+00:05:44.017 --> 00:05:45.377
+in a glass of water.
+
+00:05:47.557 --> 00:05:52.156
+And that is real. Water squeezed this
+thin forms layers in experiments,
+
+00:05:52.186 --> 00:05:52.417
+too.
+
+00:05:54.047 --> 00:05:59.162
+From here, everything is yours to take.
+You can render the run as a video,
+
+00:05:59.192 --> 00:06:01.874
+with your own camera, colours and size.
+
+00:06:02.654 --> 00:06:06.051
+You can open it in the structure
+viewer for a closer look.
+
+00:06:07.314 --> 00:06:11.601
+You can download the log, the tables,
+and every file the run wrote.
+
+00:06:11.631 --> 00:06:15.273
+And save the notebook, or
+export it to share with others.
+
+00:06:16.053 --> 00:06:21.108
+There are example notebooks to learn
+from, and because all of this is ordinary
+
+00:06:21.138 --> 00:06:24.237
+LAMMPS input, the same
+script runs on a cluster.
+
+00:06:25.017 --> 00:06:29.563
+When you get that far, the compiler
+helper writes the build for you.
+
+00:06:29.593 --> 00:06:34.273
+Choose your system, the packages,
+and the hardware you want to run on.
+
+00:06:34.953 --> 00:06:40.015
+Click a flag, and it tells you what it
+does. Then copy the finished script.
+
+00:06:40.895 --> 00:06:44.865
+And how do you know the numbers
+are right? You can check.
+
+00:06:44.895 --> 00:06:49.988
+The native tests module runs the same
+inputs in this page and in your own
+
+00:06:50.018 --> 00:06:52.935
+LAMMPS, and puts the results side by side.
+
+00:06:54.615 --> 00:06:58.947
+If you work with a coding agent,
+it can use the workbench as well.
+
+00:06:58.977 --> 00:07:03.045
+One command, and it can look up,
+check and run LAMMPS for you.
+
+00:07:04.325 --> 00:07:09.196
+That's the tour. LAMMPS Web GUI is
+free for teaching and non-commercial
+
+00:07:09.226 --> 00:07:12.510
+research, and you can read
+its source on GitHub.
+
+00:07:13.440 --> 00:07:15.910
+So open a tab, and squeeze something.

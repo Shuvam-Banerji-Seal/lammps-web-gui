@@ -1,0 +1,16 @@
+exec(open(f'{FILM}/record/lib.py').read()); exec(open(f'{FILM}/record/take.py').read())
+CV = 'document.querySelector("canvas")'; tab = lambda t: f'document.querySelector("#viewer-tab-{t}")'
+UP = '[...document.querySelectorAll("label")].find((b) => /Upload file/.test(b.textContent))'
+def loaded(n): c.wait(f'[...document.querySelectorAll("div.font-mono")].some((e) => e.textContent.startsWith("{n} atoms"))', 15)
+nav('?module=viewer&example=c60', 2.5); c.js('localStorage.removeItem("m3d.view")'); nav('?module=viewer&example=c60', 3); d.warp(W * .62, H * .55)
+k = Take('tour_viewer'); k.cam(); time.sleep(.4)
+k.say('v01'); k.at(.25); d.move(*c.at(button('Crack in a solid'))); k.cam(button('Micelles forming'), 1.7); d.scroll(26, steps=26, gap=.03); k.at(.62); d.scroll(26, steps=26, gap=.03); k.at(.85); d.scroll(-60, steps=20, gap=.02)
+k.hush(); tap(button('Crack in a solid')); loaded('4,423'); k.say('v02'); time.sleep(.3); k.cam(CV, 1.25); d.move(W * .82, H * .8); k.hush(1.2)
+k.cam(); see(button('DNA double helix')); k.say('v03'); d.click(*c.at(button('DNA double helix'))); loaded('566'); k.at(.4)
+x, y = c.at(CV); k.cam(CV, 1.3); d.move(x - 150, y + 60); d.drag(x + 260, y - 40, 1.7); d.scroll(-45, steps=26, gap=.03); k.hush(.4)
+k.cam(tab('view'), 1.0); k.say('v04'); d.click(*c.at(tab('view'))); time.sleep(.4)
+for i, r in enumerate(('Space Fill', 'Licorice', 'Glass', 'Ball & Stick')): k.at(.3 + .17 * i); see(button(r)); d.click(*c.at(button(r)), seconds=.45)
+k.hush(.3); d.click(*c.at(tab('data'))); time.sleep(.3); see(button('Buckminsterfullerene')); d.click(*c.at(button('Buckminsterfullerene'))); loaded('60'); d.key(0x20); time.sleep(.2)
+x, y = c.at(CV); d.move(x, y); d.scroll(-90, steps=20, gap=.02); k.say('v05'); k.cam(CV, 1.5); k.at(.12); d.click(x + 0, y - 50); k.at(.4); d.click(x + 150, y - 50); k.at(.72); d.click(x + 150, y + 50); k.hush(1.0); print(c.js('[...document.querySelectorAll("div")].map((e) => e.innerText).filter((t) => /^Measurement/.test(t)).sort((a, b) => a.length - b.length)[0]'))
+k.cam(); k.say('v06'); d.click(*c.at(tab('analysis'))); time.sleep(.5); d.click(*c.at(button('Open the Lennard-Jones melt example'))); loaded('500'); time.sleep(1.2); k.cam(tab('elements'), 1.0); k.cam(rect=(.14, .55), zoom=1.75); d.move(W * .13, H * .6); k.at(.45); d.scroll(50, steps=34, gap=.03); k.at(.75); d.scroll(50, steps=34, gap=.03); k.hush(.8)
+k.cam(); k.say('v07'); d.click(*c.at(tab('data'))); time.sleep(.3); see(UP); d.move(*c.at(UP)); k.cam(UP, 1.6); k.hush(.4); k.cam(); d.move(*c.at(button('Export'))); k.end(1.0)

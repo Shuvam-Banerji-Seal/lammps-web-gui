@@ -1,0 +1,8 @@
+exec(open(f'{FILM}/record/takes/nblib.py').read())
+C = cell(3); C = ['\n\n'.join(C[:-1]), C[-1]]; bad = C[0].replace('coul/long', 'coul/lnog')
+see(by_label('Add a code cell below cell 2')); d.move(*c.at(by_label('Add a code cell below cell 2'))); time.sleep(.3)
+k = Take('nb2'); k.cam(); time.sleep(.3); d.click(); time.sleep(.4); see(cell_box(3)); d.click(*c.at(cell_box(3))); follow(3); k.cam(rect=(.29, .5), zoom=1.55)
+k.say('n08'); block(bad, 14.5); k.hush(.2)
+k.say('n09'); shift_enter(); time.sleep(1.0); unfollow(); E = '[...document.querySelectorAll(\'[aria-label="Cell 3 output"] *\')].filter((e) => /lnog/.test(e.textContent)).at(-1)'; print(c.js(E + '?.textContent')); see(E, 60); d.move(*c.at(E, dx=.3)); k.cam(E, 1.7); k.at(.66)
+pos = bad.index('lnog'); see(cell_box(3)); c.js(f'(() => {{ const e = {cell_box(3)}; e.focus(); e.setSelectionRange({pos}, {pos + 4}); }})()'); k.cam(rect=(.29, .45), zoom=1.55); time.sleep(.7); typed('long', cps=9, chunk=1); k.hush(.3)
+k.say('n10'); end_of(3); follow(3); insert('\n\n'); block(C[1], 4.2); time.sleep(.3); shift_enter(); time.sleep(.5); k.cam(); idle(60, .5); k.hush(.8); unfollow(); k.end(1.0); print(out(3)[-260:]); still('n10', 1100)

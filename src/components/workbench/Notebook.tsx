@@ -315,7 +315,9 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
           setSeries((s) => [...s, ev.row]);
           break;
         case 'frame':
-          traj.append(ev);
+          // the atoms as a cell without a run left them: shown at once, not a frame of the trajectory
+          if (ev.still) setViewIndex(null);
+          else traj.append(ev);
           if (ev.bonds) liveBonds.current = ev.bonds.length ? ev.bonds : null;
           showFrame(ev.bonds || !liveBonds.current ? ev : { ...ev, bonds: liveBonds.current });
           break;

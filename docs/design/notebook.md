@@ -413,6 +413,16 @@ interface ForceBackend {
   loop). In Chromium a 4000-atom CuNi eam/alloy run matched the CPU engine's thermo over 100
   steps (pe -15872.5 both at step 0, press -9173.83 vs -9173.9). Two round trips per step; not
   resident.
+- **What else a run on the GPU reads** (`run/accel.ts`, `tests/engineGpuPath.test.ts`): the GPU gives the pair forces,
+  energies and virial, and everything else must be there as on the CPU path. The run loop records each neighbor build
+  (step, positions, box) without making ghosts and lists (`Neighbor.markBuilt`); the first compute or fix that reads one
+  makes them as of that build (`Neighbor.make`, behind the accessors of `half`, `full`, `xall`, `owner`, ...), so a run
+  that reads none pays nothing. The torques start at zero with the forces. `ForceField.primePair` runs the pair style
+  once on an empty list, so `single()` has its Coulomb constant. Stays on the CPU, with the reason in the log: a compute
+  of one sub-style of a hybrid (`Compute.needsSubStyle`), `fix pafi` (it reads ghost forces), `comm_modify group`, and
+  bonds longer than the ghost cutoff. In a 2d system the kernels are flat, so once an atom has left the z = 0 plane the
+  CPU computes the forces of those steps. `ORACLE_GPU=1` runs the oracle cases on this path with an fp64 stand-in for
+  the GPU (AGENTS.md).
 - **WebGPU resident stepping**, v2 (`src/engine/gpu/resident.ts`): for runs
   whose only fixes are `nve` (plus `enforce2d`), whole velocity-Verlet steps
   stay on the GPU — half kick + drift + wrap, cell list rebuilt on the GPU
@@ -516,7 +526,8 @@ Throughput peaks at 4–8 threads and falls beyond 8, so the cap is 8. On a
 threads). When the engine has no hardware WebGPU adapter but the page sees a
 GPU through WebGL (`pageGpu()`, read once on the page from an OffscreenCanvas;
 software renderers such as SwiftShader or llvmpipe do not count), the monitor
-names that GPU and says how to turn WebGPU on in the browser. The engine's
+names that GPU and says how to turn WebGPU on in the browser; on Linux, where Chrome hides the GPU from WebGL too until
+it is started with options (`gpuOptions.ts`), it gives the command. The engine's
 `ready` message carries the device profile, the plan and its reason (`why`),
 and the threads in use; the notebook shows them in the resource monitor.
 

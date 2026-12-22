@@ -6,6 +6,7 @@
  * cross-origin isolated page, needed for the general engine's pair threads, see cpu/pairThreads.ts)
  * and the WebGPU adapter.
  */
+import { LINUX_GPU_OPTIONS } from './gpuOptions';
 import type { WebGpuAdapterInfo } from './gpu/webgpuForces';
 
 /**
@@ -107,18 +108,21 @@ export interface PageGpu {
   renderer: string;
   /** navigator.gpu exists on the page. */
   webgpu: boolean;
+  /** A desktop Linux browser, where Chrome gives WebGPU the GPU only when it is started with options (LINUX_GPU_OPTIONS). */
+  linux?: boolean;
 }
 
 /** The page's GPU through WebGL (an OffscreenCanvas, so nothing is added to the document), or null. */
 export const pageGpu = (): PageGpu | null => {
   try {
-    if (typeof OffscreenCanvas === 'undefined') return null;
-    const gl = new OffscreenCanvas(1, 1).getContext('webgl');
-    if (!gl) return null;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const page = { webgpu: typeof navigator !== 'undefined' && 'gpu' in navigator, linux: /Linux/.test(ua) && !/Android/.test(ua) };
+    const gl = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('webgl');
+    if (!gl) return page.linux ? { renderer: '', ...page } : null;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return { renderer, webgpu: typeof navigator !== 'undefined' && 'gpu' in navigator };
+    return { renderer, ...page };
   } catch { return null; }
 };
 
@@ -142,11 +146,16 @@ export const deviceHints = (d: DeviceProfile, page?: PageGpu | null): string[] =
   else if (c <= 2) out.push(`This device reports ${c} logical core${c === 1 ? '' : 's'}: keep systems small (a few thousand atoms).`);
   if (d.memoryGB !== null && d.memoryGB <= 2) out.push(`This device reports about ${d.memoryGB} GB of memory: very large systems may not fit.`);
   if (d.gpu.kind === 'software') out.push('WebGPU is software-only here (SwiftShader); the CPU engine is faster, so Auto uses it.');
+  const linuxHow = `start Chrome from a terminal, with no other Chrome window open: google-chrome ${LINUX_GPU_OPTIONS} (this works without a display too, and the GPU needs its Vulkan driver)`;
   if (d.gpu.kind !== 'hardware' && page?.renderer && !softwareRenderer(page.renderer)) {
     const name = gpuName(page.renderer);
     out.push(`This computer has a GPU (${name}), but the browser does not offer it to the engine through WebGPU${page.webgpu ? ' (WebGPU is on for the page but gives the engine no hardware adapter)' : ''}, so the engine runs on the CPU. `
-      + 'WebGPU is on by default in Chrome and Edge on Windows, macOS and ChromeOS, and in Safari 26. On Linux, open chrome://flags, turn on "Unsafe WebGPU Support" and "Vulkan", and restart Chrome; '
+      + 'WebGPU is on by default in Chrome and Edge on Windows, macOS and ChromeOS, and in Safari 26. '
+      + `On Linux, ${linuxHow}; `
       + 'in Firefox, use version 141 or later on Windows, or set dom.webgpu.enabled in about:config. Check that hardware acceleration is on in the browser settings.');
+  } else if (d.gpu.kind !== 'hardware' && page?.linux) {
+    // Chrome on Linux draws WebGL in software too until it is started this way, so the page cannot see the GPU
+    out.push(`If this computer has a GPU, the browser does not show it to the page. To let the engine use it, ${linuxHow}.`);
   }
   return out;
 };

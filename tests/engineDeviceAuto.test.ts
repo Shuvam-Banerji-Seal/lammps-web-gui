@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { autoPlan, autoThreads, deviceHints, gpuName, usableCores, type DeviceProfile } from '../src/engine/device';
+import { LINUX_GPU_OPTIONS } from '../src/engine/gpuOptions';
 import { coresFromRates, probeCounts, PROBE_UPTO } from '../src/engine/coreProbe';
 import { EngineHost } from '../src/engine/host';
 import { Session } from '../src/engine/interpreter';
@@ -70,10 +72,25 @@ describe('device profile and Auto', () => {
     // a GPU the page sees through WebGL but the engine gets no WebGPU adapter for
     const gpu = deviceHints(dev(), { renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)', webgpu: false }).join(' ');
     expect(gpu).toMatch(/has a GPU \(NVIDIA GeForce RTX 3060\)/);
-    expect(gpu).toMatch(/chrome:\/\/flags/);
+    expect(gpu).toContain(`google-chrome ${LINUX_GPU_OPTIONS}`);
     // a software rasteriser or a working hardware adapter: no GPU hint
     expect(deviceHints(dev(), { renderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', webgpu: true })).toEqual([]);
-    expect(deviceHints(dev({ gpu: { kind: 'hardware', name: 'nvidia', compatibility: false, maxStorageBufferMB: 2048 } }), { renderer: 'NVIDIA', webgpu: true })).toEqual([]);
+    expect(deviceHints(dev({ gpu: { kind: 'hardware', name: 'nvidia', compatibility: false, maxStorageBufferMB: 2048 } }), { renderer: 'NVIDIA', webgpu: true, linux: true })).toEqual([]);
+  });
+
+  it('tells a Linux user how to start Chrome when the page sees only software rendering, or none', () => {
+    const swift = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
+    // plain Chrome on a server with a GPU: no adapter; with only the chrome://flags pair: the software adapter
+    for (const gpu of [dev().gpu, { kind: 'software' as const, name: 'google swiftshader', compatibility: false, maxStorageBufferMB: 1024 }]) {
+      for (const renderer of [swift, '']) {
+        const h = deviceHints(dev({ gpu }), { renderer, webgpu: true, linux: true }).join(' ');
+        expect(h).toContain('If this computer has a GPU, the browser does not show it to the page');
+        expect(h).toContain(`google-chrome ${LINUX_GPU_OPTIONS}`);
+      }
+    }
+    // the GPU hint appears once, and only for desktop Linux
+    expect(deviceHints(dev(), { renderer: 'ANGLE (NVIDIA Corporation, NVIDIA A100 80GB PCIe/PCIe/SSE2, OpenGL ES 3.2)', webgpu: true, linux: true })).toHaveLength(1);
+    expect(deviceHints(dev(), { renderer: '', webgpu: false, linux: false })).toEqual([]);
   });
 
   it('the host answers reset(auto) with the device profile and the plan it used', async () => {
@@ -118,5 +135,10 @@ run 20
     expect(simulatedPerDay('metal', 0.001, 100)).toBe('8.6 ns/day'); // 1 fs (0.001 ps) x 100 steps/s
     expect(simulatedPerDay('lj', 0.005, 1000)).toBe('4.3e+5 τ/day');
     expect(simulatedPerDay('real', 1, 0)).toBeNull();
+  });
+
+  it('scripts/chrome-gpu.sh starts Chrome with the options of the hint', () => {
+    const script = readFileSync('scripts/chrome-gpu.sh', 'utf8');
+    for (const o of LINUX_GPU_OPTIONS.split(' ')) expect(script).toContain(` ${o} `);
   });
 });

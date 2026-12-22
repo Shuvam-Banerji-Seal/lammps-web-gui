@@ -98,9 +98,26 @@ responsive during a run. On a cross-origin isolated page (the site isolates
 itself with a service worker, `public/coi-sw.js`) it runs the pair term, the neighbor search and the costlier bonded terms on
 shared-memory CPU threads; without isolation, extra CPU threads speed up plain
 `lj/cut` only. WebGPU, where the browser has it, runs the forces of the
-supported styles on the GPU. Rarely used styles load on first use. The details
+supported styles on the GPU; computes and fixes read the same neighbor lists as in
+a CPU run. Rarely used styles load on first use. The details
 and the measurements are in the
 [browser engine guide](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/blob/main/docs/design/notebook.md).
+
+### The GPU on Linux
+
+Chrome and Edge on Windows and macOS offer the GPU to WebGPU by themselves. On
+Linux, Chrome does so only when it is started with these options, with no other
+Chrome window open (the GPU's Vulkan driver must be installed):
+
+```bash
+google-chrome --enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --disable-vulkan-surface \
+  "https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=notebook"
+```
+
+`scripts/chrome-gpu.sh` does the same with a browser profile of its own, so other
+windows may stay open. The notebook's resource monitor then names the GPU. The
+"Unsafe WebGPU Support" and "Vulkan" switches of `chrome://flags` alone give a
+software adapter, which the engine does not use because the CPU is faster.
 
 ## Bundle budget
 

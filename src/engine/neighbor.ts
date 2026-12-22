@@ -221,30 +221,92 @@ export class Neighbor {
   /** neigh_modify include group-ID: only atoms of this group get pair neighbors (bit, 0 = all). */
   includeBit = 0;
 
-  nlocal = 0;
-  nghost = 0;
+  /**
+   * What a build makes: the ghosts and the lists. The accelerated run loop records its builds without making them
+   * (markBuilt), as its backends bin the atoms themselves; a compute or fix that reads one of these then makes them first
+   * (the accessors below call make()), so it finds the lists of the current atoms whatever computed the forces.
+   */
+  private readonly built = {
+    nlocal: 0, nghost: 0, owner: new Int32Array(0), gimage: new Int32Array(0), ghostStart: new Int32Array(0),
+    xall: new Float64Array(0), fall: new Float64Array(0) as Float64Array, typeall: new Int32Array(0), qall: new Float64Array(0),
+    half: null as NeighList | null, full: null as NeighList | null,
+    xBuilt: new Float64Array(0), loBuilt: [0, 0, 0] as [number, number, number], hiBuilt: [0, 0, 0] as [number, number, number],
+  };
+  /**
+   * A recorded build whose ghosts and lists are not made yet: the system, and the positions, box and fresh lamda of the
+   * build (at null: the current ones).
+   */
+  private pending: { s: SimState; g: Geometry; at: { x: Float64Array; box: number[]; lamda: Float64Array | null } | null } | null = null;
+  /** The lists made on a read (for the tests: a run whose computes and fixes read none makes none). */
+  madeOnRead = 0;
+  /**
+   * Makes the ghosts and lists of a build that was only recorded, as build() would have made them then: from the positions
+   * and the box of that step, the ghosts then moved to the current ones. Which periodic copy a pair near the box edge
+   * holds, and the pairs that a list has between builds, come from the build.
+   */
+  private make(): void {
+    const { s, g, at } = this.pending!;
+    this.pending = null;
+    this.madeOnRead++;
+    if (!at || at.x.length !== 3 * s.n) { this.buildLists(s, g); return; }
+    const x = s.x, b = s.box;
+    const now = [...b.lo, ...b.hi, ...b.tilt];
+    const setBox = (v: number[]): void => {
+      if (v.every((q, k) => q === (k < 3 ? b.lo[k] : k < 6 ? b.hi[k - 3] : b.tilt[k - 6]))) return;
+      for (let d = 0; d < 3; d++) { b.lo[d] = v[d]; b.hi[d] = v[3 + d]; b.tilt[d] = v[6 + d]; }
+      g.update();
+    };
+    s.x = at.x;
+    this.freshLamda = at.lamda;
+    try {
+      setBox(at.box);
+      this.buildLists(s, g);
+    } finally {
+      s.x = x;
+      this.freshLamda = null;
+      setBox(now);
+    }
+    this.forwardComm(s, g);
+  }
+
+  get nlocal(): number { if (this.pending) this.make(); return this.built.nlocal; }
+  set nlocal(v: number) { this.built.nlocal = v; }
+  get nghost(): number { if (this.pending) this.make(); return this.built.nghost; }
+  set nghost(v: number) { this.built.nghost = v; }
   get nall(): number { return this.nlocal + this.nghost; }
   /** For every owned+ghost atom: the owned index it is an image of. */
-  owner = new Int32Array(0);
+  get owner(): Int32Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.owner; }
+  set owner(v: Int32Array<ArrayBuffer>) { this.built.owner = v; }
   /** Image offsets (3 per atom) relative to the owner; 0 for owned atoms. */
-  gimage = new Int32Array(0);
+  get gimage(): Int32Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.gimage; }
+  set gimage(v: Int32Array<ArrayBuffer>) { this.built.gimage = v; }
   /** Owned atom i's ghosts are the indices ghostStart[i] .. ghostStart[i+1]-1 (length nlocal+1). */
-  ghostStart = new Int32Array(0);
+  get ghostStart(): Int32Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.ghostStart; }
+  set ghostStart(v: Int32Array<ArrayBuffer>) { this.built.ghostStart = v; }
   /** The periodic copies for the bonded terms (force/types.ts BondedCopies). */
   bondedCopies(): BondedCopies { return { start: this.ghostStart, image: this.gimage, x: this.xall, built: this.xBuilt, reach2: this.reach2Built }; }
   /** BondedCopies.reach2 of the last build. */
   private reach2Built = 0;
-  xall = new Float64Array(0);
+  get xall(): Float64Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.xall; }
+  set xall(v: Float64Array<ArrayBuffer>) { this.built.xall = v; }
   /** Forces on owned and ghost atoms; in shared memory when there are threads (they add their parts in parallel). */
-  fall: Float64Array = new Float64Array(0);
-  typeall = new Int32Array(0);
-  qall = new Float64Array(0);
-  half: NeighList | null = null;
-  full: NeighList | null = null;
+  get fall(): Float64Array { if (this.pending) this.make(); return this.built.fall; }
+  set fall(v: Float64Array) { this.built.fall = v; }
+  get typeall(): Int32Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.typeall; }
+  set typeall(v: Int32Array<ArrayBuffer>) { this.built.typeall = v; }
+  get qall(): Float64Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.qall; }
+  set qall(v: Float64Array<ArrayBuffer>) { this.built.qall = v; }
+  get half(): NeighList | null { if (this.pending) this.make(); return this.built.half; }
+  set half(v: NeighList | null) { this.built.half = v; }
+  get full(): NeighList | null { if (this.pending) this.make(); return this.built.full; }
+  set full(v: NeighList | null) { this.built.full = v; }
   /** Owned and ghost positions and the box bounds at the last list build (dump image autobond, autobond.ts). */
-  xBuilt = new Float64Array(0);
-  loBuilt: [number, number, number] = [0, 0, 0];
-  hiBuilt: [number, number, number] = [0, 0, 0];
+  get xBuilt(): Float64Array<ArrayBuffer> { if (this.pending) this.make(); return this.built.xBuilt; }
+  set xBuilt(v: Float64Array<ArrayBuffer>) { this.built.xBuilt = v; }
+  get loBuilt(): [number, number, number] { if (this.pending) this.make(); return this.built.loBuilt; }
+  set loBuilt(v: [number, number, number]) { this.built.loBuilt = v; }
+  get hiBuilt(): [number, number, number] { if (this.pending) this.make(); return this.built.hiBuilt; }
+  set hiBuilt(v: [number, number, number]) { this.built.hiBuilt = v; }
 
   lastBuild = -1;
   nbuild = 0;
@@ -428,12 +490,18 @@ export class Neighbor {
    * and 125 (the engine without this rule skipped them), and the trajectories agree after that.
    */
   build(s: SimState, g: Geometry, step: number): void {
-    const needs = this.needs;
-    if (!needs) throw new Error('neighbor lists used before init');
     // every build uses the current special list, so a list handed over before it (read_data, create_bonds) needs
     // no extra build at the next step
     this.specialStale = false;
     this.applyPendingSpecial();
+    this.pending = null;
+    this.buildLists(s, g);
+    this.recordBuild(s, g, step);
+  }
+
+  private buildLists(s: SimState, g: Geometry): void {
+    const needs = this.needs;
+    if (!needs) throw new Error('neighbor lists used before init');
     this.makeGhosts(s, g);
     if (this.cutneighmax > 0) {
       if (needs.half) this.half = this.buildList(s, needs, false);
@@ -454,20 +522,35 @@ export class Neighbor {
       for (let d = 0; d < (s.dimension === 2 ? 2 : 3); d++) if (g.periodic[d]) lmin = Math.min(lmin, g.hi[d] - g.lo[d]);
     }
     this.reach2Built = g.triclinic ? 0 : lmin === Infinity ? Infinity : (0.49 * lmin) * (0.49 * lmin);
-    this.recordBuild(s, g, step);
   }
 
   /**
    * A build of the accelerated run loop (run/accel.ts), whose backends bin the atoms themselves each step: what build()
    * records for the next decide() (the reference positions and box of the check, the step, the count), without the
-   * ghosts and lists, so the box resets and lost-atom checks of System.pbc() come on the steps of the CPU path.
+   * ghosts and lists, so the box resets and lost-atom checks of System.pbc() come on the steps of the CPU path. The first
+   * compute or fix that reads the ghosts or lists makes them (make()).
    */
   markBuilt(s: SimState, g: Geometry, step: number): void {
     this.specialStale = false;
     this.applyPendingSpecial();
-    // the lamda System.pbc left for this build's ghosts (a triclinic box) has no use without them
+    const lamda = this.freshLamda;
     this.freshLamda = null;
+    const forced = this.forcedDecision;
     this.recordBuild(s, g, step);
+    // recordBuild keeps the older reference positions after a forced decision; the lists are of this build's
+    const x = forced ? s.x.slice(0, 3 * s.n) : this.xhold;
+    this.pending = { s, g, at: { x, box: [g.lo[0], g.lo[1], g.lo[2], g.hi[0], g.hi[1], g.hi[2], g.xy, g.xz, g.yz], lamda } };
+  }
+
+  /** The atoms moved on a step of the accelerated run loop without a build: lists that were made follow them. */
+  moved(s: SimState, g: Geometry): void {
+    if (!this.pending) this.forwardComm(s, g);
+  }
+
+  /** The backend took steps with its own neighbor search (whole steps on the GPU): lists made before are of no use. */
+  invalidate(s: SimState, g: Geometry): void {
+    this.pending = { s, g, at: null };
+    this.nbuild++;
   }
 
   /** deferSpecial's list goes into the needs at a build (native pre_exchange runs before the re-neighboring). */
@@ -622,8 +705,9 @@ export class Neighbor {
     this.nghost = ng;
     const nall = n + ng;
     if (this.owner.length !== nall) this.owner = new Int32Array(nall);
-    for (let i = 0; i < n; i++) this.owner[i] = i;
-    this.owner.set(owner.subarray(0, ng), n);
+    const own = this.owner;
+    for (let i = 0; i < n; i++) own[i] = i;
+    own.set(owner.subarray(0, ng), n);
     if (this.gimage.length !== 3 * nall) this.gimage = new Int32Array(3 * nall);
     this.gimage.fill(0, 0, 3 * n);
     this.gimage.set(img.subarray(0, 3 * ng), 3 * n);
@@ -633,10 +717,11 @@ export class Neighbor {
     }
     if (this.typeall.length !== nall) this.typeall = new Int32Array(nall);
     if (this.qall.length !== nall) this.qall = new Float64Array(nall);
+    const ta = this.typeall, qa = this.qall;
     for (let k = 0; k < nall; k++) {
-      const o = this.owner[k];
-      this.typeall[k] = s.type[o];
-      this.qall[k] = s.q[o];
+      const o = own[k];
+      ta[k] = s.type[o];
+      qa[k] = s.q[o];
     }
     this.forwardComm(s, g);
     if (fresh) {
@@ -680,12 +765,14 @@ export class Neighbor {
 
   /** Charges changed (set charge, fix qeq): refresh the ghost copies. */
   refreshCharges(s: SimState): void {
-    for (let k = 0; k < this.nall; k++) this.qall[k] = s.q[this.owner[k]];
+    const qa = this.qall, o = this.owner, nall = this.nall;
+    for (let k = 0; k < nall; k++) qa[k] = s.q[o[k]];
   }
 
   /** Zeroes the owned+ghost force accumulator (force_clear()). */
   clearForces(): void {
-    this.fall.fill(0);
+    // the array itself: a recorded build (markBuilt) is not made for this, and a later one starts from cleared forces
+    this.built.fall.fill(0);
   }
 
   /** Adds owned and ghost forces in fall into the owners' state.f. */
@@ -701,7 +788,7 @@ export class Neighbor {
   /** Sums a per-atom array over ghosts into owners (stride values per atom). */
   reverseSum(a: Float64Array, stride: number, out: Float64Array): void {
     const o = this.owner;
-    for (let k = 0; k < this.nall; k++) {
+    for (let k = 0, nall = this.nall; k < nall; k++) {
       const i = o[k];
       for (let c = 0; c < stride; c++) out[stride * i + c] += a[stride * k + c];
     }
@@ -710,7 +797,7 @@ export class Neighbor {
   /** Adds each ghost's values of a per-atom array to its owner's, in ghost order (a pair style's reverse communication). */
   reverseAddGhosts(a: Float64Array, stride: number): void {
     const o = this.owner;
-    for (let k = this.nlocal; k < this.nall; k++) {
+    for (let k = this.nlocal, nall = this.nall; k < nall; k++) {
       const i = o[k];
       for (let c = 0; c < stride; c++) a[stride * i + c] += a[stride * k + c];
     }
@@ -719,7 +806,7 @@ export class Neighbor {
   /** Copies a per-owned-atom array to every ghost (stride values per atom). */
   forwardCopy(a: Float64Array, stride: number): void {
     const o = this.owner;
-    for (let k = this.nlocal; k < this.nall; k++) {
+    for (let k = this.nlocal, nall = this.nall; k < nall; k++) {
       const i = o[k];
       for (let c = 0; c < stride; c++) a[stride * k + c] = a[stride * i + c];
     }
@@ -1376,6 +1463,6 @@ const PRUNE_DENSITY = 4;
 
 const grownI32 = (a: Int32Array<ArrayBuffer>, n: number): Int32Array<ArrayBuffer> => (a.length >= n ? a : new Int32Array(Math.max(n, 2 * a.length)));
 
-const emptyList = (n: number): NeighList => ({
+export const emptyList = (n: number): NeighList => ({
   inum: n, numneigh: new Int32Array(n), firstneigh: new Int32Array(n + 1), neighbors: new Int32Array(0),
 });

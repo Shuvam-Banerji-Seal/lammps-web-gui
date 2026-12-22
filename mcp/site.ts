@@ -15,6 +15,7 @@ export const MCP_FILES = {
   tarball: 'lammps-mcp.tgz',
   knowledge: 'knowledge.json',
   manifest: 'index.json',
+  run: 'run.html',
 } as const;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,6 +28,7 @@ export const mcpUrls = (k: Knowledge) => {
     tarball: `${base}${MCP_FILES.tarball}`,
     knowledge: `${base}${MCP_FILES.knowledge}`,
     manifest: `${base}${MCP_FILES.manifest}`,
+    run: `${base}${MCP_FILES.run}`,
   };
 };
 
@@ -48,7 +50,7 @@ export const connectRecipes = (k: Knowledge) => {
     json: JSON.stringify({ mcpServers: { lammps: { command: 'npx', args } } }, null, 2),
     vscode: JSON.stringify({ servers: { lammps: { type: 'stdio', command: 'npx', args } } }, null, 2),
     opencode: JSON.stringify({ mcp: { lammps: { type: 'local', command: ['npx', ...args], enabled: true } } }, null, 2),
-    download: `curl -fsSLo lammps-mcp.mjs ${u.server}\nnode lammps-mcp.mjs   # an MCP stdio server: give your client "node /path/to/lammps-mcp.mjs"`,
+    download: `curl -fsSL ${u.tarball} | tar xz\nnode package/lammps-mcp.mjs   # an MCP stdio server: give your client "node /path/to/package/lammps-mcp.mjs"`,
   };
 };
 
@@ -59,15 +61,15 @@ export const manifest = (k: Knowledge, tools: ToolInfo[]) => {
     name: k.name,
     title: 'LAMMPS Web GUI MCP server',
     version: k.version,
-    description: 'Model Context Protocol server for writing LAMMPS input: the LAMMPS documentation, a script checker, the browser engine\'s supported commands and styles, starter scripts, example notebooks and CMake build scripts.',
+    description: 'Model Context Protocol server that runs LAMMPS input scripts on the user\'s machine without a LAMMPS installation (on the CPU, or on the GPU through WebGPU), and helps to write them: the LAMMPS documentation, a script checker, the supported commands and styles, starter scripts, example notebooks and CMake build scripts.',
     transport: 'stdio',
     why_not_http: 'The site is static (GitHub Pages): it cannot answer the POST requests of the MCP HTTP transport, so the server runs locally over stdio.',
-    install: { npx: { command: 'npx', args: npxArgs(k) }, node: { download: u.server, command: 'node', args: ['lammps-mcp.mjs'] } },
+    install: { npx: { command: 'npx', args: npxArgs(k) }, node: { download: u.tarball, unpack: 'tar xzf lammps-mcp.tgz', command: 'node', args: ['package/lammps-mcp.mjs'] } },
     clients: {
       claude_code: r.claudeCode, codex: r.codex, mcp_servers_json: JSON.parse(r.json), vscode_mcp_json: JSON.parse(r.vscode),
       opencode_json: JSON.parse(r.opencode),
     },
-    without_mcp: `Agents without MCP can read ${u.manifest}, ${u.knowledge} and ${k.site}llms.txt with plain GET requests.`,
+    without_mcp: `Agents without MCP can read ${u.manifest}, ${u.knowledge} and ${k.site}llms.txt with plain GET requests. An agent that drives a browser can run a script at ${u.run} with window.lammps.run(script).`,
     tools: tools.map((t) => ({ name: t.name, title: t.title, description: t.description })),
     static: {
       knowledge: u.knowledge,
@@ -95,7 +97,13 @@ export const llmsTxt = (k: Knowledge, tools: ToolInfo[]): string => {
 - [Manifest](${u.manifest}): tools, install commands and static data as JSON
 - [Knowledge](${u.knowledge}): everything the server knows, as one JSON file (doc index, browser engine support, templates, examples, guides)
 
+The server runs LAMMPS input scripts on the user's machine without a LAMMPS installation: \`run_lammps\` uses this site's
+engine in Node.js (CPU threads, double precision), or a headless Chrome or Edge for the GPU (WebGPU).
+
 Tools: ${tools.map((t) => t.name).join(', ')}.
+
+- [Run page](${u.run}): for agents that drive a browser themselves; \`await window.lammps.run(script, { files })\` gives the
+  thermo output, the log and the files that the script writes
 
 ## Docs
 
@@ -120,7 +128,7 @@ export const pageHtml = (k: Knowledge, tools: ToolInfo[]): string => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LAMMPS MCP server</title>
-<meta name="description" content="Connect a coding agent to the LAMMPS Web GUI: LAMMPS documentation, script checking, browser-engine support, templates and examples over the Model Context Protocol.">
+<meta name="description" content="Let a coding agent run LAMMPS without installing it: run scripts on the CPU or GPU, read the LAMMPS documentation, check scripts, and use templates and examples over the Model Context Protocol.">
 <link rel="icon" href="../logo.svg">
 <style>
 :root { --bg: #f7f8fa; --fg: #1b1f24; --muted: #57606a; --card: #ffffff; --line: #d8dee4; --accent: #0b6bcb; --code: #eef1f4; }
@@ -140,18 +148,19 @@ th, td { text-align: left; vertical-align: top; padding: 8px; border-top: 1px so
 th { color: var(--muted); font-weight: 600; }
 td:first-child { white-space: nowrap; font-family: ui-monospace, monospace; font-size: 13px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
-@media (max-width: 600px) { td:first-child { white-space: normal; word-break: break-word; } }
+@media (max-width: 600px) { thead { position: absolute; clip-path: inset(50%); } td { display: block; } td:first-child { font-weight: 600; } td + td { border-top: 0; padding-top: 0; } }
 </style>
 </head>
 <body>
 <main>
 <p class="muted"><a href="../">LAMMPS Web GUI</a> / MCP</p>
 <h1>LAMMPS MCP server</h1>
-<p>Connect any coding agent that speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> to what this site knows about writing LAMMPS input. That includes Claude Code, Codex, Cursor, VS Code, Windsurf, Cline, Gemini CLI and opencode. Agents without MCP can read the same data as <a href="#files">plain files</a>. The server provides:</p>
+<p>Connect any coding agent that speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> and it can run LAMMPS on your machine without a LAMMPS installation. That includes Claude Code, Codex, Cursor, VS Code, Windsurf, Cline, Gemini CLI and opencode. The server provides:</p>
 <ul>
+<li><strong>LAMMPS runs:</strong> the agent gives an input script and gets the thermo output, warnings, errors and files. This site's engine computes it on your machine, on CPU threads in double precision, or on the GPU.</li>
 <li><strong>The LAMMPS documentation:</strong> ${k.docIndex.entries.length} commands and styles, with each page's full text at commit ${esc(k.docIndex.commit.slice(0, 7))}.</li>
 <li><strong>The script checker.</strong></li>
-<li><strong>What the in-browser engine runs:</strong> ${count('pair_style')} pair styles, ${count('fix')} fixes and ${count('compute')} computes.</li>
+<li><strong>What the engine runs:</strong> ${count('pair_style')} pair styles, ${count('fix')} fixes and ${count('compute')} computes.</li>
 <li><strong>Starter scripts, example notebooks and CMake build scripts.</strong></li>
 </ul>
 
@@ -162,10 +171,27 @@ td:first-child { white-space: nowrap; font-family: ui-monospace, monospace; font
 <p><strong>Claude Desktop, Cursor, Windsurf, Cline, Gemini CLI</strong>: add this to the client's <code>mcpServers</code> configuration.</p>${code(r.json)}
 <p><strong>VS Code</strong> (<code>.vscode/mcp.json</code>)</p>${code(r.vscode)}
 <p><strong>opencode</strong> (<code>opencode.json</code>)</p>${code(r.opencode)}
-<p><strong>Without npx</strong>: download one file and run it with Node 18 or later. It has no dependencies.</p>${code(r.download)}
+<p><strong>Without npx</strong>: unpack the package and run it with Node 18 or later. It has no dependencies.</p>${code(r.download)}
 </div>
 <p class="muted">npm 12 installs a package from a URL only with <code>--allow-remote=all</code>. Older npm versions accept the flag and ignore it.</p>
-<p class="muted">Why a local server? The site is hosted as static files, and the MCP HTTP transport needs a server that answers POST requests. The server is therefore published here as one JavaScript file. Your MCP client runs it on your machine over stdio. Only <code>get_lammps_doc</code> uses the network, to fetch LAMMPS documentation pages from GitHub.</p>
+<p class="muted">Why a local server? The site is hosted as static files, and the MCP HTTP transport needs a server that answers POST requests. The server is therefore published here as one JavaScript file. Your MCP client runs it on your machine over stdio.</p>
+
+<h2 id="run">Running LAMMPS</h2>
+<p><code>run_lammps</code> runs a script on the machine where the MCP server runs. Your scripts, input files and results stay there.</p>
+<ul>
+<li><strong>CPU:</strong> Node.js runs the engine on several threads. It needs nothing else, also no network: the engine is part of the package.</li>
+<li><strong>GPU:</strong> when Chrome, Edge, Chromium or Brave is installed and offers a GPU through WebGPU, the server starts it without a window and with a temporary profile. <code>check_lammps_machine</code> tells what your machine offers. On Linux the GPU needs its Vulkan driver.</li>
+<li><strong>Long runs</strong> go on in the background: <code>get_lammps_run</code> follows them and <code>stop_lammps_run</code> ends them.</li>
+<li><strong>Limits:</strong> the engine runs a large subset of LAMMPS, not all of it. <code>check_browser_support</code> names what a script uses beyond that. For large systems and production runs, use a native LAMMPS.</li>
+</ul>
+<table>
+<thead><tr><th>Environment variable</th><th>What it sets</th></tr></thead>
+<tbody>
+<tr><td>LAMMPS_MCP_BROWSER</td><td>The browser to use for the GPU (a path), or <code>none</code> to never start one</td></tr>
+<tr><td>LAMMPS_MCP_SITE</td><td>Another copy of this site for the GPU page, potential files and examples</td></tr>
+</tbody>
+</table>
+<p class="muted">The server uses the network for LAMMPS documentation pages (from GitHub), and from this site for potential files and example files that a run names and for the page that runs on the GPU.</p>
 
 <h2>Tools</h2>
 <table>
@@ -182,6 +208,7 @@ ${tools.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.description)}</td></t
 <li><a href="${esc(u.manifest)}">${esc(MCP_FILES.manifest)}</a>: tools, install commands and links</li>
 <li><a href="${esc(u.knowledge)}">${esc(MCP_FILES.knowledge)}</a>: the doc index, engine support, templates, examples and guides</li>
 <li><a href="../llms.txt">llms.txt</a>: a short map of the site</li>
+<li><a href="${esc(u.run)}">${esc(MCP_FILES.run)}</a>: a page that runs LAMMPS for agents that drive a browser themselves (<code>window.lammps.run(script)</code>)</li>
 </ul>
 <p class="muted">Version ${esc(k.version)}. The documentation index and the fetched pages are from <a href="https://github.com/lammps/lammps">LAMMPS</a> (GPL-2.0). The server and the rest of this site are covered by the project's licence.</p>
 </main>

@@ -2,7 +2,7 @@ import { CpuForceBackend } from '../src/engine/cpu/forces';
 import { buildAtomMap, massOf, type SpecialList } from '../src/engine/atoms';
 import { NO_IMAGE } from '../src/engine/gpu/cellSort';
 import { excludedPair, type GpuExclusions } from '../src/engine/gpu/exclusions';
-import { pairSpecEval, type GpuPairSpec } from '../src/engine/gpu/pairSpec';
+import { pairSpecEval, TABLE_LAW, type GpuPairSpec } from '../src/engine/gpu/pairSpec';
 import type { ForceBackend, ForceResult, SimState } from '../src/engine/types';
 
 /*
@@ -38,15 +38,22 @@ export class GpuStandIn implements ForceBackend {
   /** Force evaluations so far: 0 after a run means that the run stayed on the CPU path. */
   calls = 0;
   private readonly cpu = new CpuForceBackend();
-  readonly canAdvance?: () => boolean;
-  readonly canAdvanceSpec?: () => boolean;
+  readonly canAdvance?: (s: SimState, table: Parameters<ForceBackend['compute']>[1]) => boolean;
+  readonly canAdvanceSpec?: (s: SimState, spec: GpuPairSpec) => boolean;
   readonly advance?: (s: SimState, table: Parameters<ForceBackend['compute']>[1], n: number) => Promise<ForceResult>;
   readonly advanceSpec?: (s: SimState, spec: GpuPairSpec, n: number) => Promise<ForceResult>;
 
   constructor(private readonly opts: StandInOptions = {}) {
     if (!opts.resident) return;
-    this.canAdvance = () => true;
-    this.canAdvanceSpec = () => true;
+    // webgpuForces.ts canAdvance and canAdvanceSpec: a periodic orthogonal box at least 3 cutoffs wide
+    const wide = (s: SimState, cut: number): boolean => s.n > 0 && cut > 0 && !s.box.triclinic
+      && [0, 1, 2].every((d) => (d === 2 && s.dimension === 2) || (s.box.periodic[d] && Math.floor((s.box.hi[d] - s.box.lo[d]) / cut) >= 3));
+    this.canAdvance = (s, table) => {
+      let cut = 0;
+      for (const q of table.pairs) if (q) cut = Math.max(cut, q.cutoff);
+      return wide(s, cut);
+    };
+    this.canAdvanceSpec = (s, spec) => spec.law !== TABLE_LAW && wide(s, spec.maxCutoff);
     this.advance = (s, table, n) => this.steps(s, n, async () => this.compute(s, table));
     this.advanceSpec = (s, spec, n) => this.steps(s, n, () => this.computeSpec(s, spec));
   }
@@ -73,8 +80,10 @@ export class GpuStandIn implements ForceBackend {
         for (let k = 0; k < 3; k++) {
           const q = 3 * i + k, L = s.box.hi[k] - s.box.lo[k];
           s.x[q] += s.dt * s.v[q];
-          while (s.x[q] >= s.box.hi[k]) { s.x[q] -= L; s.image[q]++; }
-          while (s.x[q] < s.box.lo[k]) { s.x[q] += L; s.image[q]--; }
+          if (k === 2 && s.dimension === 2) continue;
+          const w = Math.floor((s.x[q] - s.box.lo[k]) / L);
+          s.x[q] -= w * L;
+          s.image[q] += w;
         }
       }
       r = await force();

@@ -60,8 +60,9 @@ and [COMMERCIAL.md](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/blob/m
 - Ten representations, five lighting presets, four materials, full keyboard
   control
 - Drag & drop anywhere; files never leave your machine
-- An MCP server for coding agents (LAMMPS docs index, the script check, the
-  guides) at `/mcp/` on the site
+- An MCP server for coding agents (runs LAMMPS input on your machine without a
+  LAMMPS installation; LAMMPS docs index, the script check, the guides) at
+  `/mcp/` on the site
 
 ## Contributing
 

@@ -87,7 +87,9 @@ Each item cites the docs page it comes from.
 - `search_lammps_docs`: find the command or style for a task, e.g. "langevin thermostat" or "radial distribution".
 - `get_lammps_doc`: the full documentation page (syntax, keywords, defaults, restrictions).
 - `validate_lammps_script`: the LAMMPS Web GUI script checker. Every rule cites its docs page.
-- `check_browser_support`: whether the in-browser engine of the LAMMPS Web GUI can run the script.
+- `check_browser_support`: whether the engine of the LAMMPS Web GUI can run the script.
+- `run_lammps`: runs it on this machine with that engine and gives the thermo output, warnings and errors. Start with a
+  short run and look at the energies and the temperature before a long one.
 - `list_templates`, `get_template`, `list_examples`, `get_example`: complete scripts to start from.
 - `generate_cmake_build`: a build script for a local LAMMPS with the packages a script needs.
 - `read_guide`: this guide and the others (the browser engine, the script check, file formats, performance).

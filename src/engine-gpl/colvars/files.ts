@@ -88,7 +88,7 @@ export const loadCoords = (io: GroupFiles, name: string, ids: readonly number[],
   if (natoms === undefined || natoms < 0) throw parseError();
   if (++io.xyzReads < 2) io.log('Warning: beginning from 2019-11-26 the XYZ file reader assumes Angstrom units.');
   // the rest of the first line, then the comment line
-  if (!is.line() || !is.line()) throw parseError();
+  for (let k = 0; k < 2; k++) if (!is.line()) throw parseError();
   const n = ids.length;
   if (n > natoms) throw colvarsError(`File "${name}" contains fewer atoms (${natoms}) than expected (${n}).`);
   const order = ids.map((_, k) => k).sort((a, b) => ids[a] - ids[b]);

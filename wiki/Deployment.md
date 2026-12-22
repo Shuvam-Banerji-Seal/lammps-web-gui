@@ -35,10 +35,10 @@ weekly as one grouped PR.
 - `native-bench/suite.json`: the Native Tests case suite
 - `mcp/`: the LAMMPS MCP server (`lammps-mcp.mjs` and an npm package
   `lammps-mcp.tgz`), its `knowledge.json`, `index.json` and an `index.html`
-  page, plus `llms.txt` at the site root. `engine.json` holds the engine's worker
-  modules, which the server downloads and runs in Node.js, and `run.html` runs
-  the engine in a browser for the GPU. The build runs a short LAMMPS script
-  through the finished server and fails when the result is not native LAMMPS's
+  page, plus `llms.txt` at the site root. The npm package also holds the engine's
+  worker modules, which the server runs in Node.js, and `run.html` runs the
+  engine in a browser for the GPU. The build runs a short LAMMPS script through
+  the packed server and fails when the result is not native LAMMPS's
 - static HTML pages for people and search engines (`run-lammps-online/`,
   `lammps-input-script-generator/`, `lammps-trajectory-viewer/`,
   `lammps-cmake-build/`, `lammps-supported-commands/`, `lammps-examples/`,

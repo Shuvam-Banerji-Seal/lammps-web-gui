@@ -1,18 +1,21 @@
 /**
  * Entry point of the published server (dist/mcp/lammps-mcp.mjs): the MCP stdio transport — one JSON-RPC message per
  * line on stdin, one reply per line on stdout, logs on stderr only. mcp/build.mjs bundles it with the knowledge
- * (mcp/knowledge.ts) built in, so the file runs with plain Node (18 or later) and needs no packages. Two things go to
- * the network: get_lammps_doc (raw.githubusercontent.com) and run_lammps, which fetches the engine, potential files and
- * example files from the site (LAMMPS_MCP_SITE names another copy of it). Scripts and results stay on this machine.
+ * (mcp/knowledge.ts) built in, so the file runs with plain Node (18 or later) and needs no packages; the engine for
+ * run_lammps lies beside it in engine/. The network is used by get_lammps_doc (raw.githubusercontent.com), for potential
+ * and example files that a run names, and for the page that runs on the GPU (all from the site; LAMMPS_MCP_SITE names
+ * another copy of it). Scripts and results stay on this machine.
  */
+import { dirname, join } from 'node:path';
 import process, { stdin, stdout, stderr } from 'node:process';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import knowledge from 'virtual:lammps-mcp-knowledge';
 import { RunManager } from './run/manager';
 import { createMcpServer } from './server';
 
 const site = process.env.LAMMPS_MCP_SITE ? process.env.LAMMPS_MCP_SITE.replace(/\/*$/, '/') : knowledge.site;
-const runner = new RunManager(site);
+const runner = new RunManager(site, join(dirname(fileURLToPath(import.meta.url)), 'engine'));
 const server = createMcpServer({ ...knowledge, site }, { runner });
 const out = (msg: unknown) => { stdout.write(`${JSON.stringify(msg)}\n`); };
 

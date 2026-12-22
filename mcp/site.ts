@@ -15,7 +15,6 @@ export const MCP_FILES = {
   tarball: 'lammps-mcp.tgz',
   knowledge: 'knowledge.json',
   manifest: 'index.json',
-  engine: 'engine.json',
   run: 'run.html',
 } as const;
 
@@ -51,7 +50,7 @@ export const connectRecipes = (k: Knowledge) => {
     json: JSON.stringify({ mcpServers: { lammps: { command: 'npx', args } } }, null, 2),
     vscode: JSON.stringify({ servers: { lammps: { type: 'stdio', command: 'npx', args } } }, null, 2),
     opencode: JSON.stringify({ mcp: { lammps: { type: 'local', command: ['npx', ...args], enabled: true } } }, null, 2),
-    download: `curl -fsSLo lammps-mcp.mjs ${u.server}\nnode lammps-mcp.mjs   # an MCP stdio server: give your client "node /path/to/lammps-mcp.mjs"`,
+    download: `curl -fsSL ${u.tarball} | tar xz\nnode package/lammps-mcp.mjs   # an MCP stdio server: give your client "node /path/to/package/lammps-mcp.mjs"`,
   };
 };
 
@@ -65,7 +64,7 @@ export const manifest = (k: Knowledge, tools: ToolInfo[]) => {
     description: 'Model Context Protocol server that runs LAMMPS input scripts on the user\'s machine without a LAMMPS installation (on the CPU, or on the GPU through WebGPU), and helps to write them: the LAMMPS documentation, a script checker, the supported commands and styles, starter scripts, example notebooks and CMake build scripts.',
     transport: 'stdio',
     why_not_http: 'The site is static (GitHub Pages): it cannot answer the POST requests of the MCP HTTP transport, so the server runs locally over stdio.',
-    install: { npx: { command: 'npx', args: npxArgs(k) }, node: { download: u.server, command: 'node', args: ['lammps-mcp.mjs'] } },
+    install: { npx: { command: 'npx', args: npxArgs(k) }, node: { download: u.tarball, unpack: 'tar xzf lammps-mcp.tgz', command: 'node', args: ['package/lammps-mcp.mjs'] } },
     clients: {
       claude_code: r.claudeCode, codex: r.codex, mcp_servers_json: JSON.parse(r.json), vscode_mcp_json: JSON.parse(r.vscode),
       opencode_json: JSON.parse(r.opencode),
@@ -172,7 +171,7 @@ td:first-child { white-space: nowrap; font-family: ui-monospace, monospace; font
 <p><strong>Claude Desktop, Cursor, Windsurf, Cline, Gemini CLI</strong>: add this to the client's <code>mcpServers</code> configuration.</p>${code(r.json)}
 <p><strong>VS Code</strong> (<code>.vscode/mcp.json</code>)</p>${code(r.vscode)}
 <p><strong>opencode</strong> (<code>opencode.json</code>)</p>${code(r.opencode)}
-<p><strong>Without npx</strong>: download one file and run it with Node 18 or later. It has no dependencies.</p>${code(r.download)}
+<p><strong>Without npx</strong>: unpack the package and run it with Node 18 or later. It has no dependencies.</p>${code(r.download)}
 </div>
 <p class="muted">npm 12 installs a package from a URL only with <code>--allow-remote=all</code>. Older npm versions accept the flag and ignore it.</p>
 <p class="muted">Why a local server? The site is hosted as static files, and the MCP HTTP transport needs a server that answers POST requests. The server is therefore published here as one JavaScript file. Your MCP client runs it on your machine over stdio.</p>
@@ -180,7 +179,7 @@ td:first-child { white-space: nowrap; font-family: ui-monospace, monospace; font
 <h2 id="run">Running LAMMPS</h2>
 <p><code>run_lammps</code> runs a script on the machine where the MCP server runs. Your scripts, input files and results stay there.</p>
 <ul>
-<li><strong>CPU:</strong> Node.js runs the engine on several threads. It needs nothing else. The first run downloads the engine from this site (about 2 MB) into your cache directory; later runs work offline.</li>
+<li><strong>CPU:</strong> Node.js runs the engine on several threads. It needs nothing else, also no network: the engine is part of the package.</li>
 <li><strong>GPU:</strong> when Chrome, Edge, Chromium or Brave is installed and offers a GPU through WebGPU, the server starts it without a window and with a temporary profile. <code>check_lammps_machine</code> tells what your machine offers. On Linux the GPU needs its Vulkan driver.</li>
 <li><strong>Long runs</strong> go on in the background: <code>get_lammps_run</code> follows them and <code>stop_lammps_run</code> ends them.</li>
 <li><strong>Limits:</strong> the engine runs a large subset of LAMMPS, not all of it. <code>check_browser_support</code> names what a script uses beyond that. For large systems and production runs, use a native LAMMPS.</li>
@@ -189,11 +188,10 @@ td:first-child { white-space: nowrap; font-family: ui-monospace, monospace; font
 <thead><tr><th>Environment variable</th><th>What it sets</th></tr></thead>
 <tbody>
 <tr><td>LAMMPS_MCP_BROWSER</td><td>The browser to use for the GPU (a path), or <code>none</code> to never start one</td></tr>
-<tr><td>LAMMPS_MCP_CACHE</td><td>The directory for the downloaded engine</td></tr>
-<tr><td>LAMMPS_MCP_SITE</td><td>Another copy of this site to take the engine from</td></tr>
+<tr><td>LAMMPS_MCP_SITE</td><td>Another copy of this site for the GPU page, potential files and examples</td></tr>
 </tbody>
 </table>
-<p class="muted">Besides the engine, the server uses the network for LAMMPS documentation pages (from GitHub), and for potential files and example files that a run names (from this site).</p>
+<p class="muted">The server uses the network for LAMMPS documentation pages (from GitHub), and from this site for potential files and example files that a run names and for the page that runs on the GPU.</p>
 
 <h2>Tools</h2>
 <table>

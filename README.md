@@ -196,8 +196,7 @@ claude mcp add lammps -- npx -y --allow-remote=all https://shuvam-banerji-seal.g
 ```
 
 Setup for every client is on the [MCP page](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/). The server is
-one JavaScript file that runs locally over stdio; it fetches the engine from the site at the first run. The site is
-static, so it cannot host an MCP HTTP endpoint. An agent that drives a browser can also run scripts on the
+a small npm package, engine included, that runs locally over stdio. The site is static, so it cannot host an MCP HTTP endpoint. An agent that drives a browser can also run scripts on the
 [run page](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/run.html). Agents without MCP can read [`llms.txt`](https://shuvam-banerji-seal.github.io/lammps-web-gui/llms.txt) and
 [`mcp/knowledge.json`](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/knowledge.json). Sources:
 [`mcp/`](mcp/README.md).

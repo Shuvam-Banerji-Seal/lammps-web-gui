@@ -30,8 +30,8 @@ The live page is <https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/>. In
 claude mcp add lammps -- npx -y --allow-remote=all https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/lammps-mcp.tgz
 ```
 
-For other clients, use the same `npx` command and arguments in the client's MCP configuration. To avoid npx, download
-`lammps-mcp.mjs` and run it with `node` (Node 18 or later, no packages). npm 12 installs from a URL only with
+For other clients, use the same `npx` command and arguments in the client's MCP configuration. To avoid npx, unpack
+`lammps-mcp.tgz` and run `package/lammps-mcp.mjs` with `node` (Node 18 or later, no packages). npm 12 installs from a URL only with
 `--allow-remote=all`; npm 10 and 11 ignore that flag.
 
 **Why not a URL endpoint?** GitHub Pages serves static files only. The MCP HTTP transport needs a server that answers
@@ -43,10 +43,9 @@ can fetch `mcp/index.json`, `mcp/knowledge.json` and `llms.txt` directly.
 `run_lammps` uses the site's own engine, unchanged, on the machine where the MCP server runs. No LAMMPS is installed and
 scripts, input files and results stay on that machine.
 
-- **CPU:** `run/nodeEngine.ts` downloads `mcp/engine.json` from the site (the engine's worker modules of one build in one
-  file, about 2 MB compressed), checks its SHA-256, keeps it in the user's cache directory and starts the worker in a
-  Node worker thread, with a few lines that give it the Web Worker globals. Double precision, shared-memory threads, same
-  numbers as the notebook's CPU engine. Offline, the last engine in the cache is used.
+- **CPU:** the npm package holds the engine's worker modules of the same build in `engine/` (the package is about 2.4 MB).
+  `run/nodeEngine.ts` starts the worker in a Node worker thread, with a few lines that give it the Web Worker globals.
+  Double precision, shared-memory threads, same numbers as the notebook's CPU engine. It needs no network.
 - **GPU:** `run/browserEngine.ts` starts an installed Chrome, Edge, Chromium or Brave without a window, with a temporary
   profile, driven over a pipe (no port is opened), and loads `mcp/run.html` of the site there. Backend `auto` does so only
   when that browser offers a hardware GPU through WebGPU; `check_lammps_machine` tells.
@@ -56,11 +55,11 @@ scripts, input files and results stay on that machine.
   unless `overwrite` is set. Input files are given as text or as absolute paths. LAMMPS potential files that a script
   names come from the site's library.
 
-The SHA-256 finds an incomplete or changed download. It does not prove who made the engine: as with the server itself, you
-trust the site it came from (HTTPS). The engine runs with the rights of the MCP server's process.
+The engine runs with the rights of the MCP server's process. No program code is downloaded at run time, except that the
+browser loads the site's run page for the GPU, inside its own sandbox.
 
-Environment variables: `LAMMPS_MCP_BROWSER` (a browser's path, or `none`), `LAMMPS_MCP_CACHE` (the cache directory),
-`LAMMPS_MCP_SITE` (another copy of the site, for example a local build).
+Environment variables: `LAMMPS_MCP_BROWSER` (a browser's path, or `none`) and `LAMMPS_MCP_SITE` (another copy of the site, for
+example a local build).
 
 An agent that drives a browser itself needs no MCP server: `await window.lammps.run(script, { files })` on
 [`mcp/run.html`](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/run.html) gives the thermo rows, the log and
@@ -75,11 +74,11 @@ the files.
 | `runner.ts` | what the server needs to run LAMMPS (an interface; the tests give a stand-in) |
 | `run/manager.ts` | the runs: engine choice, input files, output, limits, saving |
 | `run/nodeEngine.ts`, `run/browserEngine.ts`, `run/transport.ts` | the engine in a Node thread or a headless browser, and what the two share |
-| `run/page.ts` | `mcp/run.html`, and the list of modules for `mcp/engine.json` |
+| `run/page.ts` | `mcp/run.html`, and the list of modules for the package's `engine/` |
 | `knowledge.ts` | builds the knowledge object from the app's sources: Script Builder catalog, templates, example notebooks, the engine's supported commands and styles, the CMake catalog, guides |
 | `sources.ts` | reads the files `knowledge.ts` needs (Node only) |
 | `site.ts` | the `/mcp/` page, `/mcp/index.json` and `/llms.txt` |
-| `build.mjs` | run by `npm run build` after `vite build`: writes `dist/mcp/` (server, npm tarball, knowledge, manifest, engine, pages) and `dist/llms.txt`, then checks the bundled server: its tool list, and a short melt through `run_lammps` that must give native LAMMPS's numbers |
+| `build.mjs` | run by `npm run build` after `vite build`: writes `dist/mcp/` (server, npm tarball with the engine, knowledge, manifest, pages) and `dist/llms.txt`, then checks the server of the tarball: its tool list, a short melt through `run_lammps` that must give native LAMMPS's numbers, and that the engine's threads start |
 | `guides/writing-inputs.md` | the input-writing guide; each claim quotes its docs.lammps.org page |
 | `data/lammps-doc-index.json` | every command and style name of the LAMMPS docs, its page, title and first sentence (LAMMPS doc sources, GPL-2.0) |
 | `scripts/doc-index.mjs` | regenerates the doc index from a LAMMPS checkout |

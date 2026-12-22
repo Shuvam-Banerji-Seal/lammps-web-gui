@@ -4,7 +4,7 @@
  * (mcp/run/) with a small engine worker that speaks the protocol of src/engine/protocol.ts. mcp/build.mjs runs the real
  * engine through the published server at every build.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,9 +13,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Knowledge } from '../mcp/knowledge';
 import { removeStaleProfiles } from '../mcp/run/browserEngine';
 import { RunManager } from '../mcp/run/manager';
-import { bundleHash, fetchEngine } from '../mcp/run/nodeEngine';
+import { engineWorker } from '../mcp/run/nodeEngine';
 import { engineModules, runPageHtml } from '../mcp/run/page';
-import { ENGINE_PROTOCOL, type EngineBundle } from '../mcp/run/transport';
 import type { MachineReport, Runner, RunRequest, RunSnapshot } from '../mcp/runner';
 import { createMcpServer } from '../mcp/server';
 
@@ -127,8 +126,11 @@ describe('run_lammps and its companions', () => {
 /** An engine worker that answers like the real one: thermo rows, files, an error, and a run that waits for cancel. */
 const WORKER = `
 import { twice } from './part-x.js';
+// as the built engine names its thread workers: by their address on the site
+const thread = new Worker(new URL('/lammps-web-gui/assets/pair.worker-b.js', import.meta.url), { type: 'module' });
+const fromThread = new Promise((ok) => { thread.onmessage = (e) => ok(e.data); thread.onerror = (e) => ok('failed: ' + e.message); });
 const say = (m) => postMessage(m); const files = {};
-onmessage = (e) => {
+onmessage = async (e) => {
   const m = e.data;
   if (m.type === 'reset') say({ type: 'ready', backend: 'CPU ' + m.threads + ' ' + crossOriginIsolated, device: { gpu: { kind: 'none' } } });
   else if (m.type === 'file') files[m.name] = m.text;
@@ -136,27 +138,27 @@ onmessage = (e) => {
   else if (m.type === 'exec') {
     const event = (x) => say({ type: 'event', id: 1, event: x });
     event({ kind: 'log', text: 'WARNING: files ' + Object.keys(files).join(',') });
+    if (m.text.includes('threads')) { thread.postMessage(20); event({ kind: 'log', text: 'thread says ' + await fromThread }); }
     event({ kind: 'thermo', row: { step: 0, temp: twice(1.5) } });
     say({ type: 'file', name: '../../up/a.dump', text: 'one\\n', append: false }); say({ type: 'file', name: '../../up/a.dump', text: 'two \\u00e5\\n', append: true });
     say({ type: 'file', name: 't.dcd', text: '\\u0000\\u00ff\\u0001', append: false });
     if (m.text.includes('fail')) { event({ kind: 'error', message: 'line 1: bad' }); say({ type: 'finished', id: 1, ok: false, cancelled: false }); }
-    else if (m.text.includes('crash')) throw new Error('worker broke');
+    else if (m.text.includes('crash')) setTimeout(() => { throw new Error('worker broke'); });
     else if (!m.text.includes('forever')) say({ type: 'finished', id: 1, ok: true, cancelled: false });
   }
 };`;
 
 describe('the runner on this machine', () => {
-  const files = { 'engine.worker-a.js': WORKER, 'part-x.js': 'export const twice = (x) => 2 * x;' };
-  let bundle: EngineBundle, http: Server, site = '', dir = '', requests: string[] = [], online = true;
+  const files = {
+    'engine.worker-a.js': WORKER, 'part-x.js': 'export const twice = (x) => 2 * x;', 'package.json': '{"type":"module"}', 'index.json': '{"worker":"engine.worker-a.js"}',
+    'pair.worker-b.js': "import { twice } from './part-x.js'; self.onmessage = (e) => postMessage(twice(e.data) + 2);",
+  };
+  let http: Server, site = '', dir = '', engine = '';
   const saved = { ...process.env };
-  const cache = () => join(dir, 'cache');
 
   beforeAll(async () => {
     http = createServer((req, res) => {
-      requests.push(req.url!);
-      if (!online) { res.statusCode = 503; res.end(); return; }
-      if (req.url === '/mcp/engine.json') res.end(JSON.stringify(bundle));
-      else if (req.url === '/potentials/index.json') res.end(JSON.stringify({ files: [{ name: 'Cu_u3.eam', kind: 'eam' }, { name: 'README', kind: 'doc' }] }));
+      if (req.url === '/potentials/index.json') res.end(JSON.stringify({ files: [{ name: 'Cu_u3.eam', kind: 'eam' }, { name: 'README', kind: 'doc' }] }));
       else if (req.url === '/potentials/Cu_u3.eam') res.end('pot');
       else { res.statusCode = 404; res.end(); }
     });
@@ -166,16 +168,16 @@ describe('the runner on this machine', () => {
   afterAll(() => { http.close(); process.env = saved; });
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mcp-run-test-'));
-    process.env.LAMMPS_MCP_CACHE = cache();
+    engine = join(dir, 'engine');
+    mkdirSync(engine);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(engine, name), text);
     process.env.LAMMPS_MCP_BROWSER = 'none';
-    bundle = { protocol: ENGINE_PROTOCOL, version: '1', sha256: bundleHash(files), worker: 'engine.worker-a.js', notice: 'licences', files };
-    requests = []; online = true;
     return () => rmSync(dir, { recursive: true, force: true });
   });
 
   const request = (o: Partial<RunRequest>): RunRequest => ({ script: 'units lj', files: [], backend: 'auto', threads: 2, partitions: 1, outputDir: null, overwrite: false, ...o });
   const runIt = async (o: Partial<RunRequest>): Promise<RunSnapshot> => {
-    const m = new RunManager(site);
+    const m = new RunManager(site, engine);
     const r = await m.wait(await m.start(request(o)), 15_000);
     await m.close();
     return r;
@@ -214,7 +216,7 @@ describe('the runner on this machine', () => {
   });
 
   it('stops a run, and starts no more than a few at once', async () => {
-    const m = new RunManager(site);
+    const m = new RunManager(site, engine);
     const ids = [];
     for (let i = 0; i < 4; i++) ids.push(await m.start(request({ script: 'forever' })));
     await expect(m.start(request({}))).rejects.toThrow(/4 runs are going/);
@@ -227,44 +229,21 @@ describe('the runner on this machine', () => {
     expect((await m.wait(ids[1], 0)).status).toBe('stopped');
   });
 
-  it('keeps the engine in the cache, checks it and works offline', async () => {
-    const first = await fetchEngine(site);
-    expect(readFileSync(join(first.path, '..', 'NOTICE'), 'utf8')).toContain('licences');
-    online = false;
-    const off = await fetchEngine(site);
-    expect(off).toMatchObject({ path: first.path, note: expect.stringContaining('engine downloaded before') });
-    // a changed file in the cache is not run
-    writeFileSync(join(first.path, '..', 'part-x.js'), 'export const twice = () => 0;');
-    await expect(fetchEngine(site)).rejects.toThrow(/could not be downloaded/);
-    online = true;
-    await fetchEngine(site);
-    expect(readFileSync(join(first.path, '..', 'part-x.js'), 'utf8')).toBe(files['part-x.js']);
+  it('finds the thread workers beside the engine, whatever address they have on the site', async () => {
+    expect((await runIt({ script: 'threads' })).log).toContain('thread says 42');
   });
 
-  it('refuses an engine that is incomplete, badly named or of another protocol', async () => {
-    const good = bundle;
-    bundle = { ...good, files: { ...files, 'part-x.js': 'export const twice = 1;' } };
-    await expect(fetchEngine(site)).rejects.toThrow(/SHA-256/);
-    const bad = { ...files, '../evil.js': '' };
-    bundle = { ...good, files: bad, sha256: bundleHash(bad) };
-    await expect(fetchEngine(site)).rejects.toThrow(/not well formed/);
-    bundle = { ...good, protocol: ENGINE_PROTOCOL + 1 };
-    await expect(fetchEngine(site)).rejects.toThrow(/update the server/);
-    expect(existsSync(cache()) ? readdirSync(cache()) : []).toEqual([]);
-  });
-
-  it('removes only its own engines that were not used for a week', async () => {
-    const old = join(cache(), 'a'.repeat(24)), recent = join(cache(), 'b'.repeat(24)), other = join(cache(), 'c'.repeat(24));
-    for (const d of [old, recent, other]) mkdirSync(d, { recursive: true });
-    for (const d of [old, recent]) writeFileSync(join(d, 'engine.json'), '{}');
-    const month = new Date(Date.now() - 30 * 24 * 3600 * 1000);
-    for (const d of [old, other]) utimesSync(d, month, month);
-    await fetchEngine(site);
-    expect([old, recent, other].map((d) => existsSync(d))).toEqual([false, true, true]);
+  it('needs no network, and says what to do when the engine is not there', async () => {
+    const offline = new RunManager('http://127.0.0.1:9/', engine);
+    expect(await offline.wait(await offline.start(request({ script: 'pair_coeff * * Cu_u3.eam' })), 15_000)).toMatchObject({ status: 'finished' });
+    await offline.close();
+    expect(engineWorker(engine)).toBe(join(engine, 'engine.worker-a.js'));
+    rmSync(join(engine, 'index.json'));
+    expect((await runIt({})).error).toMatch(/without its engine.*npx/);
   });
 });
 
-describe('the run page and the engine file', () => {
+describe('the run page and the engine modules', () => {
   it('collects every module a worker can load', () => {
     const src: Record<string, string> = {
       'w.js': 'import"./a.js";const u=new URL("/lammps-web-gui/assets/p.worker-1.js",import.meta.url);import(`./b.js`)', 'a.js': 'export{x}from"./b.js"', 'b.js': '"./not-js.css"', 'p.worker-1.js': '',

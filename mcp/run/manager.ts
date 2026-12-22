@@ -12,7 +12,7 @@ import { fileBytes } from '../../src/components/workbench/notebook/runFiles';
 import { scriptWords } from '../../src/lammps/potentialIndex';
 import type { InputFile, MachineReport, RunRequest, RunSnapshot, Runner } from '../runner';
 import { BrowserEngine, findBrowser } from './browserEngine';
-import { fetchEngine, NodeEngine } from './nodeEngine';
+import { engineWorker, NodeEngine } from './nodeEngine';
 import type { EngineTransport } from './transport';
 
 /** Runs going at once, finished runs kept, and what one run may hold (thermo rows, log characters, file characters). */
@@ -119,7 +119,8 @@ export class RunManager implements Runner {
   /** What the browser of this machine offers, asked once: null when there is none or it does not work. */
   private browserProbe: Promise<{ device: DeviceProfile; where: string } | { failed: string }> | null = null;
 
-  constructor(private readonly site: string) {}
+  /** site: where the run page and the potential files are; engineDir: the engine's modules (the package's engine/). */
+  constructor(private readonly site: string, private readonly engineDir: string) {}
 
   private probeBrowser(): Promise<{ device: DeviceProfile; where: string } | { failed: string }> {
     this.browserProbe ??= (async () => {
@@ -168,9 +169,7 @@ export class RunManager implements Runner {
           : `the browser (${b.where}) offers WebGPU no hardware GPU${b.device.gpu.kind === 'software' ? ', only a software one, which is slower than the CPU' : ''}. Use backend "cpu" (or "auto"); on Linux the GPU needs its Vulkan driver.`);
       }
     }
-    const { path, note } = await fetchEngine(this.site);
-    if (note) run.notes.push(note);
-    return new NodeEngine(path);
+    return new NodeEngine(engineWorker(this.engineDir));
   }
 
   /** Input files: texts given inline, files of this machine, and the potential files the script names (from the site's library). */

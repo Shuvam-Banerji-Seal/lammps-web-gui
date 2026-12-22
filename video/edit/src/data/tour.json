@@ -1,0 +1,1900 @@
+{
+"length": 441.14,
+"segs": [
+{
+"src": "trap",
+"at": 0.4,
+"rate": 1.0,
+"dur": 6.2,
+"start": 0.0,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": true,
+"badge": 0
+},
+{
+"src": "squeeze",
+"at": 0.3,
+"rate": 1.181,
+"dur": 5.25,
+"start": 6.2,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": true,
+"badge": 0
+},
+{
+"src": "answer",
+"at": 7.2,
+"rate": 0.684,
+"dur": 6.871,
+"start": 11.45,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": true,
+"badge": 0,
+"title": true
+},
+{
+"src": "opening",
+"at": 1.111,
+"rate": 1.0352,
+"dur": 5.4,
+"start": 18.321,
+"cam": [
+[
+0,
+0.36,
+0.08,
+1.7
+],
+[
+4.286,
+0.36,
+0.08,
+1.7
+],
+[
+5.286,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "opening",
+"at": 6.701,
+"rate": 1.0221,
+"dur": 10.807,
+"start": 23.721,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+0.6,
+0.5,
+0.5,
+1.0
+],
+[
+10.6,
+0.2,
+0.16,
+1.42
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "opening",
+"at": 17.747,
+"rate": 1.0,
+"dur": 2.35,
+"start": 34.528,
+"cam": [
+[
+0,
+0.2,
+0.16,
+1.42
+],
+[
+1.3,
+0.7,
+0.16,
+1.42
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 37.5,
+"rate": 1.0,
+"dur": 1.35,
+"start": 36.878,
+"cam": [
+[
+0,
+0.4895,
+0.4038,
+1.3
+],
+[
+0.962,
+0.4895,
+0.4038,
+1.3
+],
+[
+1.962,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "compiler",
+"at": 9.3,
+"rate": 1.0,
+"dur": 1.25,
+"start": 38.228,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 12.6,
+"rate": 1.0,
+"dur": 1.2,
+"start": 39.478,
+"cam": [
+[
+0,
+0.6316,
+0.5299,
+1.25
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 66.0,
+"rate": 1.0,
+"dur": 1.95,
+"start": 40.678,
+"cam": [
+[
+0,
+0.5,
+0.6,
+1.32
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tests",
+"at": 14.0,
+"rate": 1.0,
+"dur": 2.707,
+"start": 42.628,
+"cam": [
+[
+0,
+0.3,
+0.66,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "opening",
+"at": 29.772,
+"rate": 1.2068,
+"dur": 3.903,
+"start": 45.335,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 0.617,
+"rate": 1.0554,
+"dur": 7.652,
+"start": 49.238,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+2.639,
+0.5,
+0.5,
+1.0
+],
+[
+3.639,
+0.0679,
+0.8578,
+1.7
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 8.693,
+"rate": 1.2632,
+"dur": 9.189,
+"start": 56.89,
+"cam": [
+[
+0,
+0.0679,
+0.8578,
+1.7
+],
+[
+0.241,
+0.0679,
+0.8578,
+1.7
+],
+[
+1.241,
+0.6316,
+0.5299,
+1.25
+],
+[
+8.063,
+0.6316,
+0.5299,
+1.25
+],
+[
+9.063,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 20.301,
+"rate": 1.0434,
+"dur": 6.358,
+"start": 66.079,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+2.393,
+0.5,
+0.5,
+1.0
+],
+[
+3.393,
+0.6316,
+0.5299,
+1.3
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 26.935,
+"rate": 1.45,
+"dur": 8.248,
+"start": 72.437,
+"cam": [
+[
+0,
+0.0786,
+0.1642,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_measure",
+"at": 2.282,
+"rate": 1.183,
+"dur": 6.868,
+"start": 80.685,
+"cam": [
+[
+0,
+0.6316,
+0.5299,
+1.5
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 46.523,
+"rate": 1.0728,
+"dur": 8.75,
+"start": 87.553,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+3.77,
+0.5,
+0.5,
+1.0
+],
+[
+4.77,
+0.1835,
+0.1642,
+1.0
+],
+[
+4.77,
+0.1835,
+0.1642,
+1.0
+],
+[
+5.77,
+0.14,
+0.55,
+1.75
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_viewer",
+"at": 55.91,
+"rate": 1.0341,
+"dur": 10.039,
+"start": 96.303,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+3.543,
+0.5,
+0.5,
+1.0
+],
+[
+4.543,
+0.1283,
+0.2878,
+1.6
+],
+[
+9.072,
+0.1283,
+0.2878,
+1.6
+],
+[
+10.072,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 2.218,
+"rate": 1.1445,
+"dur": 6.65,
+"start": 106.342,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 9.829,
+"rate": 1.0779,
+"dur": 9.521,
+"start": 112.992,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+1.2,
+0.5,
+0.5,
+1.0
+],
+[
+2.2,
+0.4619,
+0.1559,
+1.4
+],
+[
+3.038,
+0.4619,
+0.1559,
+1.4
+],
+[
+4.038,
+0.5,
+0.5,
+1.0
+],
+[
+8.618,
+0.5,
+0.5,
+1.0
+],
+[
+9.618,
+0.72,
+0.42,
+1.45
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 20.092,
+"rate": 1.4418,
+"dur": 6.027,
+"start": 122.513,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+0.77,
+0.5,
+0.5,
+1.0
+],
+[
+1.77,
+0.1071,
+0.1569,
+1.6
+],
+[
+5.213,
+0.1071,
+0.1569,
+1.6
+],
+[
+6.213,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 28.782,
+"rate": 1.45,
+"dur": 9.155,
+"start": 128.54,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+3.833,
+0.5,
+0.5,
+1.0
+],
+[
+4.833,
+0.4895,
+0.4038,
+1.3
+],
+[
+6.676,
+0.4895,
+0.4038,
+1.3
+],
+[
+7.676,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 42.057,
+"rate": 1.2874,
+"dur": 8.393,
+"start": 137.695,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+1.234,
+0.5,
+0.5,
+1.0
+],
+[
+2.234,
+0.42,
+0.28,
+1.45
+],
+[
+7.333,
+0.42,
+0.28,
+1.45
+],
+[
+8.333,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tour_builder",
+"at": 52.862,
+"rate": 1.2078,
+"dur": 5.742,
+"start": 146.088,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 0.523,
+"rate": 1.041,
+"dur": 7.873,
+"start": 151.83,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+5.065,
+0.5,
+0.5,
+1.0
+],
+[
+6.065,
+0.123,
+0.084,
+1.3
+],
+[
+7.871,
+0.123,
+0.084,
+1.3
+],
+[
+8.871,
+0.29,
+0.33,
+1.6
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 8.719,
+"rate": 1.0338,
+"dur": 9.065,
+"start": 159.703,
+"cam": [
+[
+0,
+0.29,
+0.33,
+1.6
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 18.09,
+"rate": 1.0002,
+"dur": 10.154,
+"start": 168.768,
+"cam": [
+[
+0,
+0.29,
+0.33,
+1.6
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 28.246,
+"rate": 1.0726,
+"dur": 6.364,
+"start": 178.922,
+"cam": [
+[
+0,
+0.29,
+0.33,
+1.6
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 35.072,
+"rate": 1.45,
+"dur": 7.728,
+"start": 185.286,
+"cam": [
+[
+0,
+0.29,
+0.33,
+1.6
+],
+[
+0.751,
+0.29,
+0.33,
+1.6
+],
+[
+1.751,
+0.5,
+0.5,
+1.0
+],
+[
+4.911,
+0.5,
+0.5,
+1.0
+],
+[
+5.911,
+0.29,
+0.55,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 46.277,
+"rate": 1.0595,
+"dur": 12.178,
+"start": 193.013,
+"cam": [
+[
+0,
+0.29,
+0.55,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb1",
+"at": 59.179,
+"rate": 1.2773,
+"dur": 8.436,
+"start": 205.191,
+"cam": [
+[
+0,
+0.29,
+0.55,
+1.55
+],
+[
+2.978,
+0.29,
+0.55,
+1.55
+],
+[
+3.978,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb2",
+"at": 8.211,
+"rate": 1.166,
+"dur": 12.436,
+"start": 213.627,
+"cam": [
+[
+0,
+0.29,
+0.5,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb2",
+"at": 22.711,
+"rate": 1.0721,
+"dur": 10.85,
+"start": 226.063,
+"cam": [
+[
+0,
+0.29,
+0.5,
+1.55
+],
+[
+2.174,
+0.29,
+0.5,
+1.55
+],
+[
+3.174,
+0.2887,
+0.9051,
+1.7
+],
+[
+6.981,
+0.2887,
+0.9051,
+1.7
+],
+[
+7.981,
+0.29,
+0.45,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb2",
+"at": 34.343,
+"rate": 1.2629,
+"dur": 7.679,
+"start": 236.913,
+"cam": [
+[
+0,
+0.29,
+0.45,
+1.55
+],
+[
+4.003,
+0.29,
+0.45,
+1.55
+],
+[
+5.003,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 3.297,
+"rate": 1.0694,
+"dur": 8.764,
+"start": 244.592,
+"cam": [
+[
+0,
+0.29,
+0.55,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 12.669,
+"rate": 1.0642,
+"dur": 10.65,
+"start": 253.356,
+"cam": [
+[
+0,
+0.29,
+0.55,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 24.003,
+"rate": 1.0284,
+"dur": 5.593,
+"start": 264.006,
+"cam": [
+[
+0,
+0.29,
+0.55,
+1.55
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 29.755,
+"rate": 1.2919,
+"dur": 9.221,
+"start": 269.599,
+"cam": [
+[
+0,
+0.7881,
+0.7478,
+1.75
+],
+[
+7.719,
+0.7881,
+0.7478,
+1.75
+],
+[
+8.719,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb3",
+"at": 41.668,
+"rate": 2.1831,
+"dur": 9.793,
+"start": 278.82,
+"cam": [
+[
+0,
+0.5,
+0.6,
+1.32
+],
+[
+2.2,
+0.5,
+0.6,
+1.32
+],
+[
+4.5,
+0.49,
+0.46,
+1.5
+]
+],
+"hero": false,
+"badge": 2
+},
+{
+"src": "nb3",
+"at": 63.047,
+"rate": 2.7537,
+"dur": 9.865,
+"start": 288.613,
+"cam": [
+[
+0,
+0.49,
+0.46,
+1.5
+],
+[
+6,
+0.49,
+0.5,
+1.75
+]
+],
+"hero": false,
+"badge": 3
+},
+{
+"src": "nb3b",
+"at": 0.69,
+"rate": 1.1094,
+"dur": 6.965,
+"start": 298.478,
+"cam": [
+[
+0,
+0.79,
+0.72,
+1.7
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb4",
+"at": 2.251,
+"rate": 1.45,
+"dur": 12.903,
+"start": 305.443,
+"cam": [
+[
+0,
+0.29,
+0.6,
+1.55
+],
+[
+9.522,
+0.29,
+0.6,
+1.55
+],
+[
+10.522,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb5",
+"at": 0.697,
+"rate": 1.2473,
+"dur": 6.28,
+"start": 318.347,
+"cam": [
+[
+0,
+0.79,
+0.7,
+1.6
+],
+[
+2.733,
+0.79,
+0.7,
+1.6
+],
+[
+3.733,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb5",
+"at": 8.53,
+"rate": 1.3447,
+"dur": 10.422,
+"start": 324.627,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+3.294,
+0.5,
+0.5,
+1.0
+],
+[
+4.294,
+0.79,
+0.72,
+1.65
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb5",
+"at": 22.544,
+"rate": 1.1231,
+"dur": 12.408,
+"start": 335.049,
+"cam": [
+[
+0,
+0.79,
+0.72,
+1.65
+]
+],
+"hero": false,
+"badge": 0,
+"chart": true
+},
+{
+"src": "answer",
+"at": 5.4,
+"rate": 0.9863,
+"dur": 6.59,
+"start": 347.457,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": true,
+"badge": 0
+},
+{
+"src": "nb6",
+"at": 0.586,
+"rate": 1.2575,
+"dur": 8.607,
+"start": 354.047,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+1.48,
+0.5,
+0.5,
+1.0
+],
+[
+2.48,
+0.79,
+0.6,
+1.55
+],
+[
+8.368,
+0.79,
+0.6,
+1.55
+],
+[
+9.368,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb6",
+"at": 31.246,
+"rate": 1.45,
+"dur": 4.66,
+"start": 362.654,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+1.992,
+0.5,
+0.5,
+1.0
+],
+[
+2.992,
+0.6316,
+0.5299,
+1.15
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb6",
+"at": 11.409,
+"rate": 1.1629,
+"dur": 8.739,
+"start": 367.314,
+"cam": [
+[
+0,
+0.79,
+0.7,
+1.5
+],
+[
+4.871,
+0.79,
+0.7,
+1.5
+],
+[
+5.871,
+0.123,
+0.084,
+1.35
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "nb6",
+"at": 21.572,
+"rate": 1.0792,
+"dur": 8.964,
+"start": 376.053,
+"cam": [
+[
+0,
+0.123,
+0.084,
+1.35
+],
+[
+1.342,
+0.123,
+0.084,
+1.35
+],
+[
+2.342,
+0.5,
+0.4,
+1.3
+],
+[
+6.198,
+0.5,
+0.4,
+1.3
+],
+[
+7.198,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "compiler",
+"at": 0.594,
+"rate": 1.1119,
+"dur": 9.936,
+"start": 385.017,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "compiler",
+"at": 11.642,
+"rate": 1.2006,
+"dur": 5.942,
+"start": 394.953,
+"cam": [
+[
+0,
+0.62,
+0.3,
+1.45
+],
+[
+2.857,
+0.62,
+0.3,
+1.45
+],
+[
+3.857,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "tests",
+"at": 0.486,
+"rate": 2.0433,
+"dur": 13.72,
+"start": 400.895,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+4.006,
+0.5,
+0.5,
+1.0
+],
+[
+5.006,
+0.3,
+0.66,
+1.55
+],
+[
+10.348,
+0.3,
+0.66,
+1.55
+],
+[
+11.348,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": false,
+"badge": 2
+},
+{
+"src": "agents",
+"at": 0.486,
+"rate": 1.2797,
+"dur": 9.41,
+"start": 414.615,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+],
+[
+3.424,
+0.5,
+0.5,
+1.0
+],
+[
+4.424,
+0.4953,
+0.1651,
+1.6
+]
+],
+"hero": false,
+"badge": 0
+},
+{
+"src": "sheet",
+"at": 0,
+"rate": 1.0,
+"dur": 17.115,
+"start": 424.025,
+"cam": [
+[
+0,
+0.5,
+0.5,
+1.0
+]
+],
+"hero": true,
+"badge": 0,
+"end": true
+}
+],
+"vo": [
+{
+"id": "t01",
+"start": 1.0,
+"len": 10.0,
+"text": "This is water, trapped between two sheets of graphene. By the end of this video, you will know how to build this simulation yourself, in a browser tab."
+},
+{
+"id": "t02",
+"start": 11.55,
+"len": 6.071,
+"text": "There is nothing to install, no account, and your files never leave your computer. Let's open it."
+},
+{
+"id": "t03",
+"start": 23.721,
+"len": 10.357,
+"text": "This is LAMMPS Web GUI. LAMMPS is one of the most widely used molecular dynamics codes in the world, and this page is a workbench around it."
+},
+{
+"id": "t04",
+"start": 34.528,
+"len": 10.357,
+"text": "There are five modules along the top. You can build scripts, compile LAMMPS, look at structures, run simulations in a notebook, and test the results against your own LAMMPS."
+},
+{
+"id": "t05",
+"start": 45.335,
+"len": 2.853,
+"text": "And there are several themes, light and dark."
+},
+{
+"id": "v01",
+"start": 49.238,
+"len": 7.202,
+"text": "Let's warm up in the structure viewer. Its gallery has real simulations, molecules from biology, and materials."
+},
+{
+"id": "v02",
+"start": 56.89,
+"len": 7.739,
+"text": "This is a crack running through a crystal. Colour is speed, so you can see sound waves racing ahead of the tip."
+},
+{
+"id": "v03",
+"start": 66.079,
+"len": 5.308,
+"text": "Here is a piece of DNA. Drag to turn it, and scroll to come closer."
+},
+{
+"id": "v04",
+"start": 72.437,
+"len": 5.357,
+"text": "You can change how atoms are drawn: ball and stick, space filling, licorice, and more."
+},
+{
+"id": "v05",
+"start": 80.685,
+"len": 5.618,
+"text": "Click two atoms, and you get the distance between them. A third gives you the angle."
+},
+{
+"id": "v06",
+"start": 87.553,
+"len": 7.5,
+"text": "For a trajectory, the analysis tab draws the radial distribution function, the mean squared displacement, and the speeds of the atoms."
+},
+{
+"id": "v07",
+"start": 96.303,
+"len": 9.189,
+"text": "Your own files work the same way. Drop in a LAMMPS data file or dump, an XYZ, a PDB, or a CIF."
+},
+{
+"id": "b01",
+"start": 106.342,
+"len": 6.2,
+"text": "Next, the script builder. If LAMMPS input is new to you, this is a good place to start."
+},
+{
+"id": "b02",
+"start": 112.992,
+"len": 8.571,
+"text": "Pick a template, and it opens as a flowchart. Every box is one command. Click a box, and its settings appear as a form."
+},
+{
+"id": "b03",
+"start": 122.513,
+"len": 5.177,
+"text": "On the left, you can search the whole command list, and add a step with one click."
+},
+{
+"id": "b04",
+"start": 128.54,
+"len": 7.143,
+"text": "Would you like to compare two versions of an idea? Fork the pipeline, and each branch becomes its own script."
+},
+{
+"id": "b05",
+"start": 137.695,
+"len": 7.143,
+"text": "The script check reads everything before you run it, and each finding points to the LAMMPS documentation it comes from."
+},
+{
+"id": "b06",
+"start": 146.088,
+"len": 4.992,
+"text": "When it looks right, copy it, download it, or send it straight to the notebook."
+},
+{
+"id": "n01",
+"start": 151.83,
+"len": 7.123,
+"text": "And this is the notebook, where the real work happens. Let's start with an empty one, and build our experiment."
+},
+{
+"id": "n02",
+"start": 159.703,
+"len": 8.415,
+"text": "First, the graphene. We choose real units, so lengths are in angstroms. The box repeats in x and y, but not in z."
+},
+{
+"id": "n03",
+"start": 168.768,
+"len": 9.504,
+"text": "This lattice is graphene: four carbon atoms in a small rectangular cell, one point four two angstroms apart. We repeat it sixteen by nine times."
+},
+{
+"id": "n04",
+"start": 178.922,
+"len": 5.714,
+"text": "Then we keep two slices of it, twenty two angstroms apart. A floor, and a lid."
+},
+{
+"id": "n05",
+"start": 185.286,
+"len": 5.0,
+"text": "Shift and Enter runs the cell. And there they are: two sheets of carbon."
+},
+{
+"id": "n06",
+"start": 193.013,
+"len": 11.428,
+"text": "Now the water. LAMMPS reads a molecule from a file, so we write that file right here, with a print command. One oxygen, two hydrogens, their charges, and the bonds between them."
+},
+{
+"id": "n07",
+"start": 205.191,
+"len": 6.386,
+"text": "We place four hundred and eighty of these molecules on a neat grid, each one turned at random."
+},
+{
+"id": "n08",
+"start": 213.627,
+"len": 11.786,
+"text": "The third cell is the physics. How strongly the oxygens attract each other. How water sticks to carbon. And because electric charges reach far, a long range solver, set up for a slab."
+},
+{
+"id": "n09",
+"start": 226.063,
+"len": 10.0,
+"text": "If you make a typing mistake, the run stops, tells you exactly what it did not recognise, and even suggests the right name. Fix it, and carry on."
+},
+{
+"id": "n10",
+"start": 236.913,
+"len": 6.429,
+"text": "We hold the carbon still, and minimize the energy, so that no two atoms start out too close."
+},
+{
+"id": "n11",
+"start": 244.592,
+"len": 8.214,
+"text": "Now the interesting part. We warm the water to three hundred kelvin, keep its molecules rigid, and turn the lid into a piston."
+},
+{
+"id": "n12",
+"start": 253.356,
+"len": 10.0,
+"text": "Every carbon atom in the lid gets the same small push. Together, that is one hundred megapascals. About a thousand times the pressure of the air around you."
+},
+{
+"id": "n13",
+"start": 264.006,
+"len": 4.643,
+"text": "We ask for the gap between the sheets in the output. And run."
+},
+{
+"id": "n14",
+"start": 269.599,
+"len": 8.571,
+"text": "The page found the graphics card in this computer, so the forces between atoms are computed there. Without one, it uses your processor cores."
+},
+{
+"id": "n15",
+"start": 278.82,
+"len": 7.143,
+"text": "Watch the grid. It melts almost at once, and the lid begins to fall. We have sped this part up."
+},
+{
+"id": "n16",
+"start": 288.613,
+"len": 8.215,
+"text": "The gap closes from twenty two angstroms to less than thirteen, and then bounces back a little. That is the water, pushing back."
+},
+{
+"id": "n17",
+"start": 298.478,
+"len": 5.715,
+"text": "Any column of the output can be plotted while it runs. Here is the gap, closing."
+},
+{
+"id": "n18",
+"start": 305.443,
+"len": 11.428,
+"text": "One last cell: the measurement. We cut the space between the sheets into thin slices, and average how much water is in each. We also save the oxygen atoms to a file."
+},
+{
+"id": "n19",
+"start": 318.347,
+"len": 5.23,
+"text": "When the run is done, that file loads back into the player with one click."
+},
+{
+"id": "n20",
+"start": 324.627,
+"len": 8.572,
+"text": "Now open the trajectory analysis, choose the z direction, and look at this. The water is not spread evenly. It stands in three layers."
+},
+{
+"id": "n21",
+"start": 335.049,
+"len": 10.358,
+"text": "This is the finer profile that our last cell wrote. Right against the carbon, the water is packed almost three times as densely as in a glass of water."
+},
+{
+"id": "n22",
+"start": 347.557,
+"len": 4.89,
+"text": "And that is real. Water squeezed this thin forms layers in experiments, too."
+},
+{
+"id": "m01",
+"start": 354.047,
+"len": 7.857,
+"text": "From here, everything is yours to take. You can render the run as a video, with your own camera, colours and size."
+},
+{
+"id": "m02",
+"start": 362.654,
+"len": 3.427,
+"text": "You can open it in the structure viewer for a closer look."
+},
+{
+"id": "m03",
+"start": 367.314,
+"len": 7.989,
+"text": "You can download the log, the tables, and every file the run wrote. And save the notebook, or export it to share with others."
+},
+{
+"id": "m04",
+"start": 376.053,
+"len": 8.214,
+"text": "There are example notebooks to learn from, and because all of this is ordinary LAMMPS input, the same script runs on a cluster."
+},
+{
+"id": "c01",
+"start": 385.017,
+"len": 9.286,
+"text": "When you get that far, the compiler helper writes the build for you. Choose your system, the packages, and the hardware you want to run on."
+},
+{
+"id": "c02",
+"start": 394.953,
+"len": 5.092,
+"text": "Click a flag, and it tells you what it does. Then copy the finished script."
+},
+{
+"id": "x01",
+"start": 400.895,
+"len": 12.07,
+"text": "And how do you know the numbers are right? You can check. The native tests module runs the same inputs in this page and in your own LAMMPS, and puts the results side by side."
+},
+{
+"id": "x02",
+"start": 414.615,
+"len": 8.46,
+"text": "If you work with a coding agent, it can use the workbench as well. One command, and it can look up, check and run LAMMPS for you."
+},
+{
+"id": "o01",
+"start": 424.325,
+"len": 8.215,
+"text": "That's the tour. LAMMPS Web GUI is free for teaching and non-commercial research, and you can read its source on GitHub."
+},
+{
+"id": "o02",
+"start": 433.44,
+"len": 2.5,
+"text": "So open a tab, and squeeze something."
+}
+],
+"chapters": [
+{
+"title": "Intro",
+"sub": "",
+"start": 0.0
+},
+{
+"title": "First look",
+"sub": "Open the page. That is the installation.",
+"start": 18.321
+},
+{
+"title": "Structure Viewer",
+"sub": "Look at anything made of atoms",
+"start": 49.238
+},
+{
+"title": "Script Builder",
+"sub": "LAMMPS input as a flowchart",
+"start": 106.342
+},
+{
+"title": "MD Notebook",
+"sub": "Water between two sheets of graphene",
+"start": 151.83
+},
+{
+"title": "The press",
+"sub": "A lid, a push, and a thousand atmospheres",
+"start": 244.592
+},
+{
+"title": "The answer",
+"sub": "Measure where the water is",
+"start": 305.443
+},
+{
+"title": "Take it with you",
+"sub": "Videos, files, notebooks",
+"start": 354.047
+},
+{
+"title": "Your own LAMMPS",
+"sub": "Build it, compare it, automate it",
+"start": 385.017
+},
+{
+"title": "Outro",
+"sub": "",
+"start": 424.025
+}
+],
+"calls": [
+{
+"text": "units real",
+"sub": "\u00c5 \u00b7 kcal/mol \u00b7 fs",
+"start": 162.227,
+"dur": 4.0,
+"pos": "right",
+"kind": "note"
+},
+{
+"text": "4 atoms \u00d7 16 \u00d7 9",
+"sub": "576 carbon atoms in each sheet",
+"start": 173.995,
+"dur": 4.6,
+"pos": "right",
+"kind": "note"
+},
+{
+"text": "Shift + Enter",
+"sub": "",
+"start": 185.286,
+"dur": 3.0,
+"pos": "bottom",
+"kind": "keys"
+},
+{
+"text": "480 molecules",
+"sub": "1,440 atoms of water",
+"start": 206.468,
+"dur": 4.0,
+"pos": "bottom",
+"kind": "note"
+},
+{
+"text": "long-range electrostatics",
+"sub": "kspace_style pppm, slab 3.0",
+"start": 220.934,
+"dur": 5.0,
+"pos": "right",
+"kind": "note"
+},
+{
+"text": "100 MPa",
+"sub": "about 1,000 atmospheres",
+"start": 257.856,
+"dur": 5.0,
+"pos": "right",
+"kind": "note"
+},
+{
+"text": "22 \u00c5 \u2192 13 \u00c5",
+"sub": "the gap between the sheets",
+"start": 290.667,
+"dur": 5.5,
+"pos": "bottom",
+"kind": "note"
+}
+]
+}

@@ -1,0 +1,20 @@
+# what the scripts make: footage, voices, music, frames, renders
+footage/
+render/
+final/
+voice/*.wav
+voice/*.json
+voice/out/
+voice/tour/
+music/*.flac
+music/server.*
+sfx/*.wav
+sim/hero/
+render3d/hero.*
+record/live.sock
+edit/node_modules/
+edit/package-lock.json
+edit/out/
+edit/public/v/
+edit/public/fonts/
+edit/public/img/*.jpg

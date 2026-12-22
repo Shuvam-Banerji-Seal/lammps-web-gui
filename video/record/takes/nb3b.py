@@ -1,0 +1,5 @@
+exec(open(f'{FILM}/record/takes/nblib.py').read())
+A = by_label('Add a column to temp, v_gap'); G = by_label('Thermo chart temp, v_gap'); see(G, 10); time.sleep(.6); ax, ay = c.at(A); d.move(ax - 260, ay + 150, .3)
+k = Take('nb3b'); k.cam(rect=(.79, .72), zoom=1.7); time.sleep(.3); k.say('n17'); k.at(.12); d.click(ax, ay); time.sleep(1.0); d.key(0xff1b); time.sleep(.2)
+x0, y0 = c.at(G, .16, .25); x1, y1 = c.at(G, .42, .72); x2, y2 = c.at(G, .85, .72); d.move(x0, y0, .7); d.move(x1, y1, 1.0, bend=.12); d.move(x2, y2, .9); k.end(1.2); still('ch', 1100)
+if c.js('!!' + by_label('Delete cell 6')) and not c.js('!!document.querySelector(\'textarea[aria-label="Cell 7 input"]\')'): print('extra cell', c.js(cell_box(6) + '.value.length'))

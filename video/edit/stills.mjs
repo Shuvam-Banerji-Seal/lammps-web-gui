@@ -1,0 +1,7 @@
+// stills.mjs <composition> <t1,t2,..> <sheet.jpg> [cols]: frames of a composition in one picture
+import { bundle } from '@remotion/bundler'; import { openBrowser, renderStill, selectComposition } from '@remotion/renderer'; import { execFileSync } from 'node:child_process'; import { mkdirSync } from 'node:fs';
+const [id, ts, sheet, cols = '4'] = process.argv.slice(2), times = ts.split(',').map(Number); mkdirSync('out/st', { recursive: true });
+const serveUrl = await bundle({ entryPoint: 'src/index.ts', enableCaching: true }), chromiumOptions = { gl: 'angle-egl' }, b = await openBrowser('chrome', { chromiumOptions }); const c = await selectComposition({ serveUrl, id, puppeteerInstance: b, chromiumOptions });
+let k = 0; const names = times.map((t, i) => `out/st/${id}_${String(i).padStart(2, '0')}.jpg`);
+await Promise.all([0, 1, 2, 3].map(async () => { while (k < times.length) { const i = k++; await renderStill({ composition: c, serveUrl, output: names[i], frame: Math.min(c.durationInFrames - 1, Math.round(times[i] * c.fps)), imageFormat: 'jpeg', jpegQuality: 88, scale: 0.5, puppeteerInstance: b, chromiumOptions }); } }));
+await b.close({ silent: true }); const rows = Math.ceil(times.length / cols); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `out/st/${id}_%02d.jpg`, '-frames:v', '1', '-vf', `tile=${cols}x${rows}:padding=6`, '-q:v', '3', sheet]); console.log('ok', times.length);

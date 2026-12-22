@@ -34,12 +34,12 @@ export interface SitePage { path: string; title: string; description: string; ht
 
 /** Screenshots the pages show: file in docs/screenshots, and its alt text. All are 1600 x 1000. */
 export const SCREENSHOTS = {
-  notebook: { file: 'notebook-run.png', alt: 'MD Notebook running a Lennard-Jones melt in the browser: input cells, the thermo output table, live charts and a 3D view of 500 atoms' },
+  notebook: { file: 'notebook-run.png', alt: 'MD Notebook in the browser after pressing water between two sheets of graphene: input cells, their output, a 3D view of 2592 atoms and a live chart of the gap' },
   builder: { file: 'script-builder.png', alt: 'Script Builder with the LJ fluid template: the flowchart of commands, the generated LAMMPS input script and the script check' },
-  check: { file: 'script-check.png', alt: 'Script check panel showing an error and the docs.lammps.org page it cites' },
-  viewer: { file: 'viewer-dump-playback.png', alt: 'Structure Viewer playing back a LAMMPS dump trajectory of a Lennard-Jones melt' },
+  check: { file: 'script-check.png', alt: 'Script check panel showing a warning, a missing mass command, and the docs.lammps.org page it cites' },
+  viewer: { file: 'viewer-dump-playback.png', alt: 'Structure Viewer playing back a LAMMPS dump trajectory: grains poured into a box, coloured by speed' },
   analysis: { file: 'analysis-desktop.png', alt: 'Trajectory analysis of a LAMMPS dump: radial distribution function and mean squared displacement plots' },
-  compiler: { file: 'compiler-flags.png', alt: 'Compiler Helper with the Materials / metals preset and the generated CMake build script for LAMMPS' },
+  compiler: { file: 'compiler-flags.png', alt: 'Compiler Helper with the Materials / metals preset, KOKKOS for NVIDIA GPUs and the generated CMake build script for LAMMPS' },
 } as const;
 
 // ---------------------------------------------------------------- Markdown to HTML (the guides)

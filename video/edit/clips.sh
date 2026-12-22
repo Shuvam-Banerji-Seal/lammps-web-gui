@@ -1,0 +1,3 @@
+#!/bin/bash
+# footage -> edit/public/v (H.264, a key frame every quarter second, for quick seeking)
+unset OMP_PROC_BIND OMP_PLACES OMP_NUM_THREADS; cd "$(dirname "$(readlink -f "$0")")/../footage"; for f in ${@:-opening tour_viewer tour_measure tour_builder nb1 nb2 nb3 nb3b nb4 nb5 nb6 compiler tests agents ad_nb ad_builder ad_crack ad_nanoparticle ad_rhodopsin ad_micelle ad_dna}; do o=../edit/public/v/$f.mp4; [ $o -nt $f.mkv ] || { ffmpeg -threads 3 -v error -y -i $f.mkv -c:v libx264 -preset veryfast -crf 15 -g 15 -pix_fmt yuv420p -r 60 -an -movflags +faststart -threads 3 $o && echo "$f $(du -h $o | cut -f1)"; }; done; echo CLIPS-DONE

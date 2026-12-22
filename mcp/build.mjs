@@ -6,6 +6,8 @@
  *   dist/mcp/lammps-mcp.tgz   the same file as an npm package, so `npx -y <url>` runs it
  *   dist/mcp/knowledge.json   the knowledge (mcp/knowledge.ts) for agents that fetch URLs
  *   dist/mcp/index.json       manifest: tools, install commands, links
+ *   dist/mcp/engine.json      the engine's worker modules, which run_lammps fetches and runs in Node (mcp/run/nodeEngine.ts)
+ *   dist/mcp/run.html         the page that runs the engine for an agent (mcp/run/page.ts; run_lammps uses it for the GPU)
  *   dist/mcp/index.html       the page for people
  *   dist/llms.txt             a short map of the site
  *   dist/<page>/index.html    the static pages for people and search engines (mcp/pages.ts), dist/404.html,
@@ -14,7 +16,9 @@
  * The TypeScript sources are loaded through Vite (ssrLoadModule) and bundled with Vite's SSR build, so this needs no
  * other tools than the repository's own.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer as createHttpServer } from 'node:http';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,8 +41,11 @@ const { buildKnowledge } = await vite.ssrLoadModule('/mcp/knowledge.ts');
 const { createMcpServer } = await vite.ssrLoadModule('/mcp/server.ts');
 const site = await vite.ssrLoadModule('/mcp/site.ts');
 const pages = await vite.ssrLoadModule('/mcp/pages.ts');
+const { runPageHtml, engineModules } = await vite.ssrLoadModule('/mcp/run/page.ts');
+const { ENGINE_PROTOCOL, bundleText } = await vite.ssrLoadModule('/mcp/run/transport.ts');
 const knowledge = buildKnowledge(readSources(root));
-const listed = await createMcpServer(knowledge).handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+// the tools as the published server lists them, with the run tools
+const listed = await createMcpServer(knowledge, { runner: {} }).handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
 const tools = listed.result.tools;
 await vite.close();
 
@@ -58,6 +65,19 @@ mkdirSync(join(dist, 'guides', 'img'), { recursive: true });
 for (const f of pages.screenshotFiles()) copyFileSync(join(root, 'docs', 'screenshots', f), join(dist, 'guides', 'img', f));
 writeFileSync(join(dist, 'sitemap.xml'), pages.sitemapWith(knowledge, readFileSync(join(root, 'public', 'sitemap.xml'), 'utf8'), sitePages));
 console.log(`pages: ${sitePages.length} static pages, 404.html and sitemap.xml -> dist/`);
+
+// the engine for run_lammps: its worker, and every module that worker and the pair and force workers can load
+const assets = join(dist, 'assets');
+const workers = readdirSync(assets).filter((f) => /^(engine|pair|force)\.worker-.*\.js$/.test(f));
+const engineWorker = workers.find((f) => f.startsWith('engine.worker-'));
+if (!engineWorker || workers.length !== 3) throw new Error(`the engine's workers are not in dist/assets (${workers.join(', ')})`);
+const files = engineModules(workers, (f) => readFileSync(join(assets, f), 'utf8'));
+writeFileSync(join(out, site.MCP_FILES.engine), JSON.stringify({
+  protocol: ENGINE_PROTOCOL, version: knowledge.version, sha256: createHash('sha256').update(bundleText(files)).digest('hex'), worker: engineWorker,
+  notice: `Engine of the LAMMPS Web GUI ${knowledge.version} (${knowledge.site}). The modules built from src/engine-gpl are ported from LAMMPS and licensed under GPL-2.0 (their Colvars parts LGPL-3.0); the others are under the project's licence. Sources and licences: https://github.com/Shuvam-Banerji-Seal/lammps-web-gui`,
+  files,
+}));
+writeFileSync(join(out, site.MCP_FILES.run), runPageHtml(engineWorker));
 
 // 2. the server: mcp/main.ts with the knowledge built in, one ES module for Node
 const VIRTUAL = 'virtual:lammps-mcp-knowledge';
@@ -94,7 +114,7 @@ const pkgName = 'lammps-web-gui-mcp';
 writeFileSync(join(pkgDir, 'package.json'), `${JSON.stringify({
   name: pkgName,
   version: knowledge.version,
-  description: 'LAMMPS Web GUI MCP server: LAMMPS documentation, script checking, browser-engine support, templates and examples for coding agents (stdio)',
+  description: 'LAMMPS Web GUI MCP server: runs LAMMPS input without a LAMMPS installation, and gives coding agents the LAMMPS documentation, a script checker, templates and examples (stdio)',
   type: 'module',
   bin: { [pkgName]: site.MCP_FILES.server },
   files: [site.MCP_FILES.server, 'LICENSE', 'LAMMPS-GPL-2.0.txt', 'README.md'],
@@ -127,6 +147,38 @@ const byId = new Map(replies.map((r) => [r.id, r]));
 if (byId.get(1)?.result?.serverInfo?.name !== knowledge.name || byId.get(2)?.result?.tools?.length !== tools.length
   || !/^Script check:/.test(byId.get(3)?.result?.content?.[0]?.text ?? '')) {
   throw new Error(`the bundled MCP server did not answer as expected: ${JSON.stringify(replies).slice(0, 500)}`);
+}
+
+// 5. run_lammps of the published file, with dist/ served as the site: a short melt in Node must give native LAMMPS's numbers
+const http = createHttpServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  try { res.end(readFileSync(join(dist, path.replace(/^\/+/, '').split('/').filter((p) => p !== '..').join('/')))); } catch { res.statusCode = 404; res.end(); }
+});
+await new Promise((r) => http.listen(0, '127.0.0.1', r));
+const cache = mkdtempSync(join(tmpdir(), 'lammps-mcp-cache-'));
+try {
+  const melt = 'units lj\nlattice fcc 0.8442\nregion box block 0 4 0 4 0 4\ncreate_box 1 box\ncreate_atoms 1 box\nmass 1 1.0\nvelocity all create 3.0 87287 loop geom\n'
+    + 'pair_style lj/cut 2.5\npair_coeff 1 1 1.0 1.0 2.5\nfix 1 all nve\nthermo 10\nrun 20\n';
+  const reply = await new Promise((ok, bad) => {
+    const child = spawn(process.execPath, [serverFile], {
+      stdio: ['pipe', 'pipe', 'ignore'], timeout: 90000,
+      env: { ...process.env, LAMMPS_MCP_SITE: `http://127.0.0.1:${http.address().port}/`, LAMMPS_MCP_CACHE: cache, LAMMPS_MCP_BROWSER: 'none' },
+    });
+    let text = '';
+    child.stdout.on('data', (d) => { text += d; });
+    child.on('error', bad);
+    child.on('close', () => { try { ok(JSON.parse(text.trim().split('\n')[0]).result); } catch { bad(new Error(`run_lammps gave no answer: ${text.slice(0, 300)}`)); } });
+    child.stdin.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_lammps', arguments: { script: melt, threads: 2, wait_seconds: 60 } } })}\n`);
+  });
+  const rows = reply.structuredContent?.thermo ?? [];
+  // Measured with native LAMMPS b332f28: the last row's temp and pe
+  const last = rows.at(-1) ?? {};
+  if (reply.structuredContent?.status !== 'finished' || rows.length !== 3 || Math.abs(last.temp - 1.64734811177284) > 1e-9 || Math.abs(last.pe + 4.76309196909675) > 1e-9) {
+    throw new Error(`run_lammps of the bundled MCP server did not reproduce the melt: ${JSON.stringify(reply).slice(0, 800)}`);
+  }
+} finally {
+  http.close();
+  rmSync(cache, { recursive: true, force: true });
 }
 
 const kb = (f) => `${(readFileSync(join(out, f)).length / 1024).toFixed(0)} KB`;

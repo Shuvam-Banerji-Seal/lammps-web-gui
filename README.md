@@ -178,13 +178,16 @@ the [FAQ](https://shuvam-banerji-seal.github.io/lammps-web-gui/faq/) and the [gu
 
 ## 🤖 MCP server for coding agents
 
-Any coding agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can use what the site knows
-about writing LAMMPS input. That includes Claude Code, Codex, Cursor, VS Code, Windsurf, Cline, Gemini CLI and
-opencode. The server gives them:
+Any coding agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can run LAMMPS input on your
+machine without a LAMMPS installation, and use what the site knows about writing it. That includes Claude Code, Codex,
+Cursor, VS Code, Windsurf, Cline, Gemini CLI and opencode. The server gives them:
 
+- LAMMPS runs: `run_lammps` takes an input script and gives the thermo output, warnings, errors and files. The site's
+  engine computes it in Node.js on CPU threads (double precision), or on the GPU when the machine has Chrome, Edge,
+  Chromium or Brave. Long runs go on in the background;
 - the LAMMPS documentation: search, and every page at the engine's LAMMPS commit;
 - the script checker;
-- which commands and styles the browser engine runs;
+- which commands and styles the engine runs;
 - the starter scripts and example notebooks;
 - CMake build scripts.
 
@@ -193,8 +196,9 @@ claude mcp add lammps -- npx -y --allow-remote=all https://shuvam-banerji-seal.g
 ```
 
 Setup for every client is on the [MCP page](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/). The server is
-one JavaScript file that runs locally over stdio. The site is static, so it cannot host an MCP HTTP endpoint. Agents
-without MCP can read [`llms.txt`](https://shuvam-banerji-seal.github.io/lammps-web-gui/llms.txt) and
+one JavaScript file that runs locally over stdio; it fetches the engine from the site at the first run. The site is
+static, so it cannot host an MCP HTTP endpoint. An agent that drives a browser can also run scripts on the
+[run page](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/run.html). Agents without MCP can read [`llms.txt`](https://shuvam-banerji-seal.github.io/lammps-web-gui/llms.txt) and
 [`mcp/knowledge.json`](https://shuvam-banerji-seal.github.io/lammps-web-gui/mcp/knowledge.json). Sources:
 [`mcp/`](mcp/README.md).
 

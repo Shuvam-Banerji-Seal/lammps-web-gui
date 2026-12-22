@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { buildKnowledge, type Knowledge } from '../mcp/knowledge';
 import { readSources } from '../mcp/sources';
+import type { Runner } from '../mcp/runner';
 import { createMcpServer, PROTOCOL_VERSIONS } from '../mcp/server';
 import { llmsTxt, manifest, pageHtml } from '../mcp/site';
 
@@ -51,7 +52,7 @@ describe('MCP protocol', () => {
     expect((await rpc('tools/call', { name: 'no_such_tool' })).error).toMatchObject({ code: -32602 });
   });
 
-  it('lists ten tools, each with an object input schema and a description', async () => {
+  it('lists ten tools without a runner, each with an object input schema and a description', async () => {
     const tools = ((await rpc('tools/list')).result as { tools: { name: string; description: string; inputSchema: { type: string } }[] }).tools;
     expect(tools.map((t) => t.name)).toEqual([
       'search_lammps_docs', 'get_lammps_doc', 'validate_lammps_script', 'check_browser_support', 'list_templates', 'get_template',
@@ -195,7 +196,10 @@ describe('resources and prompts', () => {
 
 describe('static files of /mcp/', () => {
   it('the page, the manifest and llms.txt name every tool and the npx command', async () => {
-    const tools = ((await rpc('tools/list')).result as { tools: { name: string; description: string }[] }).tools;
+    // as mcp/build.mjs lists them: with the run tools
+    const listed = await createMcpServer(k, { runner: {} as Runner }).handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const tools = (listed!.result as { tools: { name: string; description: string }[] }).tools;
+    expect(tools.map((t) => t.name)).toContain('run_lammps');
     const html = pageHtml(k, tools);
     const m = manifest(k, tools);
     const llms = llmsTxt(k, tools);

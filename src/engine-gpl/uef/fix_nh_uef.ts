@@ -222,6 +222,11 @@ export class FixNHUef extends FixNH {
     this.uefbox.getBox(out, this.sys.geom.volume(3));
   }
 
+  /** The directions of the ext keyword (fix nvt/npt/uef get_ext_flags). */
+  getExtFlags(): [boolean, boolean, boolean] {
+    return [...this.extFlags];
+  }
+
   /** The current rotation matrix Q (fix nvt/npt/uef get_rot). */
   getRot(out: M3): void {
     for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) out[k][j] = this.rot[k][j];

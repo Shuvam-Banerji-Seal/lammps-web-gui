@@ -1,0 +1,32 @@
+# bench: pair_style eim, one element (p = 2 pair term), fcc crystal with displaced atoms, NVE
+# bench-packages: MANYBODY
+# bench-styles: pair:eim fix:nve region:block atom:atomic
+# bench-inputs: w14eim_one.eim
+# bench-compare: thermo=all atoms=all
+# From the repository's native-parity case tests/oracle/w14eim_one.in.
+units           metal
+atom_style      atomic
+lattice         fcc 4.1
+region          box block 0 2 0 2 0 2
+create_box      1 box
+create_atoms    1 box
+pair_style      eim
+pair_coeff      * * Qa w14eim_one.eim Qa
+variable        dx atom 0.08*sin(0.9*x+0.4*y)
+variable        dy atom 0.08*cos(0.7*y-0.5*z)
+variable        dz atom 0.08*sin(1.1*z+0.3*x)
+displace_atoms  all move v_dx v_dy v_dz units box
+variable        vx atom 2.0*sin(0.9*x+0.4*z)
+variable        vy atom 2.0*cos(0.6*y+0.8*x)
+variable        vz atom 2.0*sin(0.7*z-0.3*y)
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all set v_vx v_vy v_vz units box
+velocity        all zero linear
+timestep        0.001
+fix             1 all nve
+thermo_style    custom step temp pe etotal press pxx pyy pzz pxy pxz pyz
+thermo_modify   format float %.15g
+thermo          10
+run             50

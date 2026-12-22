@@ -1,0 +1,35 @@
+# bench: fix ttm
+# bench-packages: EXTRA-FIX
+# bench-styles: pair:lj/cut fix:nve fix:ttm region:block atom:atomic
+# bench-inputs: w14ttm_stop.init
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: ttm draws its random numbers per MPI rank
+# From the repository's native-parity case tests/oracle/w14ttm_stop.in.
+# Wave 14: fix ttm electronic stopping (docs.lammps.org/fix_ttm.html: "electron stopping effects are included for atoms moving faster than the electron stopping critical velocity, v_0"), gamma_s 3.0, v_0 2.5, on the eight-atom crystal of w14ttm_ttm.
+units           metal
+atom_style      atomic
+lattice         sc 3.0
+region          box block 0 2 0 2 0 2
+create_box      1 box
+create_atoms    1 box
+mass            1 10.0
+displace_atoms  all move 0.5 0.5 0.5 units box
+variable        vx atom 9.0*sin(0.9*x+0.4*y)
+variable        vy atom 7.0*cos(0.7*y-0.5*z)
+variable        vz atom 6.0*sin(1.1*z+0.3*x)
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all set v_vx v_vy v_vz units box
+velocity        all zero linear
+pair_style      lj/cut 3.0
+pair_coeff      1 1 0.0 2.0
+fix             1 all nve
+fix             2 all ttm 4242 1.0 1.0 1.0 20.0 3.0 2.5 2 2 2 infile w14ttm_stop.init
+timestep        0.001
+thermo_style    custom step temp pe f_2[1] f_2[2]
+thermo_modify   format float %.15g
+thermo          1
+run             4
+run             3

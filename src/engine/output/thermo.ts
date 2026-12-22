@@ -83,6 +83,8 @@ export class Thermo {
   normUser: boolean | null = null;
   tempId = 'thermo_temp';
   pressId = 'thermo_press';
+  /** The step and values of the last row (native Thermo::get_timestep and get_fields), for dump yaml's thermo block. */
+  lastRow: { step: number; values: number[] } | null = null;
   lost: 'error' | 'warn' | 'ignore' = 'error';
   lostBond: 'error' | 'warn' | 'ignore' = 'error';
   flush = false;
@@ -353,6 +355,7 @@ export class Thermo {
     } finally {
       this.sys.thermoOutput = false;
     }
+    this.lastRow = { step: this.sys.state.step, values: this.keywords.map((k) => out[k]) };
     return out;
   }
 

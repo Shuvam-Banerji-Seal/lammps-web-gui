@@ -1,0 +1,18 @@
+# bench: pair_style body/rounded/polygon (two tilted rounded squares, cohesion and elastic normal law with delta_ua scaling; the contact torques), run 0: thermo pe and the forces of both bodies
+# bench-packages: BODY
+# bench-styles: pair:body/rounded/polygon fix:enforce2d atom:body
+# bench-inputs: w50bc_static.data
+# bench-compare: thermo=all atoms=all rel=1e-9 abs=1e-12
+# From the repository's native-parity case tests/oracle/w50bc_static.in.
+units           lj
+dimension       2
+atom_style      body rounded/polygon 1 6
+atom_modify     map array
+read_data       w50bc_static.data
+pair_style      body/rounded/polygon 0 0 0 0.01 1.0
+pair_coeff      * * 100 2
+comm_modify     vel yes
+fix             2 all enforce2d
+thermo_style    custom step pe ke etotal press pxx pyy pxy
+thermo_modify   format float %.15g
+run             0

@@ -1,0 +1,24 @@
+# bench: fix bond/swap with FENE bonds and a WCA pair style on 14 four-bead chains (56 atoms in straight 4-bead chains on a lattice, periodic box 12, atom_style bond), special_bonds 0 1 1, every 2 steps with all atoms tried (fraction 1.0) and cutoff 2.0, 30 steps
+# bench-packages: MC MOLECULE
+# bench-styles: pair:lj/cut bond:fene fix:bond/swap fix:nve atom:bond
+# bench-inputs: w224mc_bondswap_chains.data
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: bond/swap draws its random numbers per MPI rank
+# From the repository's native-parity case tests/oracle/w224mc_bondswap_fene.in.
+units           lj
+atom_style      bond
+read_data       w224mc_bondswap_chains.data
+special_bonds   lj 0.0 1.0 1.0
+pair_style      lj/cut 1.12246
+pair_coeff      1 1 1.0 1.0
+bond_style      fene
+bond_coeff      1 0.3 2.5 1.0 1.0
+timestep        0.001
+velocity        all create 1.0 4928459 loop geom
+fix             integ all nve
+fix             bs all bond/swap 2 1.0 2.0 4321
+thermo_style    custom step pe ke f_bs[1] f_bs[2]
+thermo_modify   format float %.15g
+thermo          1
+run             30

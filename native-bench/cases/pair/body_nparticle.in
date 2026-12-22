@@ -1,0 +1,25 @@
+# bench: create_atoms single and random without a molecule in atom_style body nparticle: point particles (native AtomVecBody::create_atom_post: radius 0.5, rmass 1.0, no body) with pair body/nparticle and fix nve, 100 steps
+# bench-packages: BODY
+# bench-styles: pair:body/nparticle fix:nve region:block atom:body
+# bench-compare: thermo=all atoms=all rel=1e-12 abs=1e-14
+# bench-skip-variants: mpi4
+# bench-skip-reason: Measured with native LAMMPS b332f28: the mpi4 run drifts from the native serial run beyond the tolerances (thermo: 8 values differ beyond rel 1e-7, abs 1e-9).
+# From the repository's native-parity case tests/oracle/w616ra_body_plain.in.
+units           lj
+atom_style      body nparticle 1 6
+region          reg block 0 10 0 10 0 10 units box
+create_box      1 reg
+create_atoms    1 single 5 5 5
+create_atoms    1 random 3 777 NULL
+pair_style      body/nparticle 5.0
+pair_coeff      * * 1.0 1.0
+comm_modify     vel yes
+fix             1 all nve
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 1.0 8848
+thermo_style    custom step atoms ke pe etotal press
+thermo_modify   format float %.15g
+thermo          50
+run             100

@@ -1,0 +1,25 @@
+# bench: compute temp/profile with two x bins under fix nve (atoms crossing the periodic x boundary between reneighborings)
+# bench-styles: pair:lj/cut fix:nve compute:temp/profile region:block atom:atomic
+# bench-compare: thermo=all atoms=none
+# From the repository's native-parity case tests/oracle/w48cb_tp_twobins.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 1.44 87287 loop all
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+neighbor        0.3 bin
+neigh_modify    every 10 delay 0 check no
+compute         tp all temp/profile 1 0 0 x 2
+fix             1 all nve
+thermo_style    custom step temp c_tp pe
+thermo_modify   format float %.15g
+thermo          1
+run             40

@@ -9,6 +9,7 @@ import { generalBoxFromRestricted, toGeneralPoint, unrotateVector, type V3 } fro
 import { fillWildcard } from '../commands/restart';
 import { hasChargeStyle, hasDipoleStyle, isMolecularStyle, isSphereStyle, hasRmassStyle, hasQuatStyle, isTriStyle, massOf, CUSTOM_ATTR, customAttr, hasCharge, hasMolecule, nativeOrder } from '../atoms';
 import type { ImageDump } from './dump_image';
+import type { TextDumpWriters } from './dump_text';
 import type { ColorMap } from './image_colormap';
 import { gplHook } from '../gplHooks';
 import { expandGridRefs } from '../grid';
@@ -63,7 +64,7 @@ const STYLE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   image: new Set(['element', 'refresh', 'region', 'thresh', 'triclinic/general']),
   yaml: new Set(['element', 'refresh', 'region', 'thresh', 'triclinic/general', 'thermo']),
   xyz: new Set(['element', 'types']),
-  extxyz: new Set(['element', 'types']),
+  extxyz: new Set(['element', 'types', 'vel', 'forces', 'mass']),
   local: new Set(['label']),
 };
 /** DumpExtXYZ::init_style without element names or type labels (native's spelling). */
@@ -305,6 +306,15 @@ export class Dump {
   time = false;
   units = false;
   header = true;
+  /**
+   * dump extxyz: the velocity, force and mass columns (dump_modify vel, forces and mass). As native LAMMPS does
+   * (src/EXTRA-DUMP/dump_extxyz.cpp at b332f28, DumpExtXYZ::DumpExtXYZ): "with_vel = 1; with_forces = 1; with_mass = 0".
+   */
+  extxyzVel = true;
+  extxyzForces = true;
+  extxyzMass = false;
+  /** dump yaml: dump_modify thermo, the thermo block of each snapshot written on a thermo output step. */
+  yamlThermo = false;
   sort: 'off' | 'id' | { col: number; desc: boolean };
   element: string[] = [];
   formatLine: string | null = null;
@@ -468,6 +478,9 @@ export class Dump {
     // default."
     // dump h5md: as native LAMMPS does (src/H5MD/dump_h5md.cpp at b332f28): "sort_flag = 1; sortcol = 0;"
     this.sort = style === 'xyz' || style === 'extxyz' || style === 'grid/vtk' || style === 'dcd' || style === 'xtc' || style === 'h5md' ? 'id' : 'off';
+    // As native LAMMPS does (src/EXTRA-DUMP/dump_extxyz.cpp at b332f28, DumpExtXYZ::DumpExtXYZ): "time_flag = 1", the
+    // simulation time in the header by default
+    if (style === 'extxyz') this.time = true;
     if (style === 'image') {
       // dump image is loaded on first use (lazyStyles.ts group dump_image, slot 'image'), out of the engine's first chunk
       this.imageDump = gplHook<{ createDump: ImageDumpFactory }>('image').createDump(sys, id, group, file, cols, multifileOverride, typeof every === 'number' ? every : 0);
@@ -699,7 +712,25 @@ export class Dump {
           if (yesno(v, key) && this.trajStyle) throw new StyleError('Dump_modify buffer yes not allowed for this style');
           k += 2;
           break;
-        case 'balance': case 'thermo': yesno(v, key); k += 2; break;
+        case 'balance': yesno(v, key); k += 2; break;
+        // As native LAMMPS does (src/EXTRA-DUMP/dump_yaml.cpp DumpYAML::modify_param at b332f28): "if (narg < 2)
+        // error->all(FLERR, "expected 'yes' or 'no' after 'thermo' keyword.")"
+        case 'thermo':
+          if (v === undefined) throw new StyleError("expected 'yes' or 'no' after 'thermo' keyword.");
+          this.yamlThermo = logical(v);
+          k += 2;
+          break;
+        // As native LAMMPS does (src/EXTRA-DUMP/dump_extxyz.cpp DumpExtXYZ::modify_param at b332f28): "if (narg < 2)
+        // error->all(FLERR, "Illegal dump_modify command")", then utils::logical
+        case 'vel': case 'forces': case 'mass': {
+          if (v === undefined) throw new StyleError('Illegal dump_modify command');
+          const on = logical(v);
+          if (key === 'vel') this.extxyzVel = on;
+          else if (key === 'forces') this.extxyzForces = on;
+          else this.extxyzMass = on;
+          k += 2;
+          break;
+        }
         case 'delay': this.delay = intArg(v, key); k += 2; break;
         case 'compression_level': {
           // As native LAMMPS does (src/COMPRESS/dump_custom_gz.cpp and gz_file_writer.cpp at b332f28): a /gz style takes a
@@ -923,6 +954,9 @@ export class Dump {
     const toks = this.formatLine ? this.formatLine.split(/\s+/).filter(Boolean) : null;
     if (toks && toks.length < this.columns.length) throw new StyleError(`Dump_modify format line is too short: ${this.formatLine}`);
     return this.columns.map((c, k) => {
+      // the element column holds names (native vtype STRING, "%s"): the writers print the name itself, so a format
+      // line's "%s" for it is not compiled as a number format
+      if (c === 'element') return String;
       const kind = this.kindOfCol(c);
       const spec = this.formatCol.get(k) ?? (kind === 'int' ? this.formatInt : this.formatFloat) ?? toks?.[k] ?? (kind === 'int' ? '%d' : '%g');
       return compileCFormat(spec, kind, `Invalid dump ${this.id} format for column ${k + 1}`);
@@ -1071,12 +1105,13 @@ export class Dump {
     }
     const lines: string[] = [];
     const time = s.time + (s.step - s.timeStep) * s.dt;
-    if (this.style === 'xyz' || this.style === 'extxyz') {
-      if (this.style === 'extxyz' && !this.element.length) throw new StyleError(EXTXYZ_NO_NAMES);
+    if (this.style === 'extxyz') {
+      if (!this.element.length) throw new StyleError(EXTXYZ_NO_NAMES);
+      // the writer is loaded on first use (lazyStyles.ts group dump_text, slot 'extxyz'), out of the engine's first chunk
+      gplHook<TextDumpWriters>('extxyz').extxyz(this.sys, this, lines, step, time, keep);
+    } else if (this.style === 'xyz') {
       lines.push(String(keep.length));
-      if (this.style === 'extxyz') {
-        lines.push(`Lattice="${g.lx} 0 0 ${g.xy} ${g.ly} 0 ${g.xz} ${g.yz} ${g.lz}" Origin="${s.box.lo.join(' ')}" Properties=species:S:1:pos:R:3 Timestep=${step}${this.time ? ` Time=${time}` : ''}`);
-      } else lines.push(` Atoms. Timestep: ${step}${this.time ? ` Time: ${formatNumber(time, '%g')}` : ''}`);
+      lines.push(` Atoms. Timestep: ${step}${this.time ? ` Time: ${formatNumber(time, '%g')}` : ''}`);
       const fx = fmt(this.formatFloat ?? '%g');
       for (const i of keep) {
         const t = s.type[i];
@@ -1084,12 +1119,7 @@ export class Dump {
         lines.push(`${el} ${fx(s.x[3 * i])} ${fx(s.x[3 * i + 1])} ${fx(s.x[3 * i + 2])}`);
       }
     } else if (this.style === 'yaml') {
-      lines.push('---', `creator: LAMMPS web notebook`, `timestep: ${step}`, `natoms: ${keep.length}`);
-      lines.push(`boundary: [ ${s.box.boundary.flat().join(', ')} ]`);
-      lines.push('box:', ...[0, 1, 2].map((d) => `  - [ ${s.box.lo[d]}, ${s.box.hi[d]} ]`));
-      lines.push(`keywords: [ ${this.columns.map((c, k) => this.colnames.get(k) ?? c).join(', ')} ]`, 'data:');
-      for (const i of keep) lines.push(`  - [ ${values.map((v) => String(v[i])).join(', ')} ]`);
-      lines.push('...');
+      gplHook<TextDumpWriters>('yaml').yaml(this.sys, this, lines, step, time, keep, values, this.columnFormatters());
     } else {
       if (this.units && !this.opened) lines.push('ITEM: UNITS', s.units.style);
       if (this.time) lines.push('ITEM: TIME', formatNumber(time, '%.16g'));

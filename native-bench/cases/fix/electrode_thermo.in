@@ -1,0 +1,22 @@
+# bench: ELECTRODE thermo: fix electrode/thermo (temp 300, relaxation 1, seed 1234), three steps of the thermopotentiostat
+# bench-packages: ELECTRODE KSPACE MOLECULE
+# bench-styles: pair:lj/cut/coul/long kspace:ewald/electrode fix:electrode/thermo compute:reduce atom:full
+# bench-inputs: w68elec_au_elyt.data
+# bench-compare: thermo=all atoms=all
+# From the repository's native-parity case tests/oracle/w68elec_thermo.in.
+boundary        p p f
+kspace_style    ewald/electrode 1.0e-8
+kspace_modify   slab 8.0
+units           real
+atom_style      full
+pair_style      lj/cut/coul/long 12
+read_data       w68elec_au_elyt.data
+group           bot type 1
+group           top type 2
+variable        q atom q
+compute         qbot bot reduce sum v_q
+compute         qtop top reduce sum v_q
+thermo_style    custom step pe c_qbot c_qtop
+thermo_modify   format float %.15g
+fix             th bot electrode/thermo 0 2 couple top 1 temp 300 1 1234
+run             3

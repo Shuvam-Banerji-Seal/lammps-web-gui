@@ -25,7 +25,7 @@ LAMMPS Web GUI is a browser-based workbench for [LAMMPS](https://www.lammps.org/
 | 🧩 **Script Builder** | Build LAMMPS input scripts as a flowchart from 230 commands, branch alternative ideas, import existing `in.*` files, and check the script against rules that each cite their docs.lammps.org page. |
 | 🏗️ **Compiler Helper** | Pick packages and accelerators and get a ready-to-run CMake build script for native LAMMPS. |
 | 🔬 **Structure Viewer** | GPU-instanced 3D viewer for LAMMPS data and dump files, XYZ, PDB and CIF, with trajectory playback, measurements and RDF/MSD analysis. |
-| 🧪 **Native Tests** | Run a 70-case suite on the browser engine and on your own LAMMPS builds (serial, MPI, OpenMP, OPT, INTEL, GPU, KOKKOS) through a small local runner, and compare thermo, forces, positions, dumps and files in a results matrix. Setup: [`native-bench/README.md`](native-bench/README.md). |
+| 🧪 **Native Tests** | Run a 660-case suite on the browser engine and on your own LAMMPS builds (serial, MPI, OpenMP, OPT, INTEL, GPU, KOKKOS) through a small local runner, and compare thermo, forces, positions, dumps and files in a results matrix. Setup: [`native-bench/README.md`](native-bench/README.md). |
 
 ### 🧪 Checked against native LAMMPS
 
@@ -340,7 +340,7 @@ Project layout ([`AGENTS.md`](AGENTS.md) has a file-by-file map):
 │   ├── hooks/               # keyboard · persistence · undo · trajectory analysis
 │   └── workers/             # parser, analysis, engine and force/pair-thread Web Workers
 ├── tests/                   # vitest suites, oracle cases (tests/oracle) and parity matrices
-├── native-bench/            # Native Tests suite (70 cases) and the companion runner
+├── native-bench/            # Native Tests suite (660 cases) and the companion runner
 ├── mcp/                     # MCP server for coding agents and the static site pages
 ├── public/                  # static assets, example structures and notebooks
 ├── third_party/lammps/      # unmodified LAMMPS potentials, examples and bench inputs (GPL-2.0)
@@ -395,7 +395,7 @@ missing command or style, or need Python, MPI partitions or input files that are
 WebGPU for the styles listed under Features, and on shared-memory CPU threads for the pair term of the common styles,
 EAM, Tersoff, PPPM, SNAP, MEAM/spline, Vashishta, PACE and ReaxFF; the same threads build the neighbor lists and run
 the common bonded styles. The **Native Tests** module checks the engine against your own LAMMPS builds (serial, MPI,
-OpenMP, OPT, INTEL, GPU, KOKKOS) on a 70-case suite.
+OpenMP, OPT, INTEL, GPU, KOKKOS) on a 660-case suite.
 
 **How parity is checked.** Besides the parity cases, every example script is run in the engine and in native LAMMPS,
 and their thermo rows are compared. A difference at the first step is a bug until shown otherwise; a difference that

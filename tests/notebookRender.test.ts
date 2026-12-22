@@ -196,6 +196,17 @@ describe('dump to buffer loading', () => {
     }
   });
 
+  it('keeps the boundaries of a dump, so a slab stays a slab (and is written again as one)', () => {
+    const dump = (flags: string) => `ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS${flags}\n0 4\n0 5\n-1 6\nITEM: ATOMS id type x y z\n1 1 1 2 3\n`;
+    const of = (flags: string) => dumpToRecords(dump(flags))[0].box;
+    expect(of(' pp pp ff').periodic).toEqual([true, true, false]);
+    expect(of(' pp sm mf').boundary).toEqual([['p', 'p'], ['s', 'm'], ['m', 'f']]);
+    expect(of('').periodic).toEqual([true, true, true]);
+    expect(framesToDump(dumpToRecords(dump(' pp pp ff')))).toContain('ITEM: BOX BOUNDS pp pp ff');
+    // each frame has its own header
+    expect(dumpToRecords(dump(' pp pp pp') + dump(' pp pp ff').replace('\n0\n', '\n5\n')).map((r) => r.box.periodic[2])).toEqual([true, false]);
+  });
+
   it('keeps each frame cell, including a tilted one in the dump bounding box form', () => {
     const back = dumpToRecords(framesToDump(records()));
     expect(back[0].box.hi).toEqual([10, 10, 10]);

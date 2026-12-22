@@ -228,8 +228,22 @@ export class TrajectoryBuffer {
 
 const sameTopo = (a: Topology, b: Topology): boolean => sameInts(a.id, b.id) && sameInts(a.type, b.type);
 
+type Boundary = SimBox['boundary'];
+const ALL_PERIODIC: Boundary = [['p', 'p'], ['p', 'p'], ['p', 'p']];
+
+/**
+ * The boundary flags at the end of a frame's "ITEM: BOX BOUNDS xx yy zz" line; docs.lammps.org/dump.html: "The "xx yy zz"
+ * terms are six characters that encode the style of boundary for each of the six simulation box boundaries (xlo,xhi;
+ * ylo,yhi; and zlo,zhi). Each of the six characters is one of p (periodic), f (fixed), s (shrink wrap), or m (shrink
+ * wrapped with a minimum value)." A header without them counts as periodic.
+ */
+const boundaryOf = (header: string): Boundary => {
+  const flags = header.trim().split(/\s+/).slice(-3);
+  return flags.length === 3 && flags.every((f) => /^[pfsm]{2}$/.test(f)) ? (flags.map((f) => [f[0], f[1]]) as Boundary) : ALL_PERIODIC;
+};
+
 /** A dump cell (BOX BOUNDS, tilts as the file's bounding box is converted by dumpParser) as the buffer's SimBox. */
-const simBoxOf = (b: BoxBounds): SimBox => {
+const simBoxOf = (b: BoxBounds, boundary: Boundary): SimBox => {
   const xy = b.xy ?? 0;
   const xz = b.xz ?? 0;
   const yz = b.yz ?? 0;
@@ -237,10 +251,10 @@ const simBoxOf = (b: BoxBounds): SimBox => {
   return {
     lo: [b.xlo, b.ylo, b.zlo],
     hi: [b.xhi, b.yhi, b.zhi],
-    periodic: [true, true, true],
+    periodic: [boundary[0][0] === 'p', boundary[1][0] === 'p', boundary[2][0] === 'p'],
     tilt,
     triclinic: tilt.some((t) => t !== 0),
-    boundary: [['p', 'p'], ['p', 'p'], ['p', 'p']],
+    boundary,
     minLo: [b.xlo, b.ylo, b.zlo],
     minHi: [b.xhi, b.yhi, b.zhi],
   };
@@ -254,6 +268,7 @@ const simBoxOf = (b: BoxBounds): SimBox => {
 export const dumpToRecords = (text: string): TrajectoryRecord[] => {
   const data = parseDumpFile(text);
   const steps = Array.from(text.matchAll(/^ITEM: TIMESTEP[ \t]*\r?\n[ \t]*(-?\d+)/gm), (m) => Number(m[1]));
+  const bounds = Array.from(text.matchAll(/^ITEM: BOX BOUNDS([^\r\n]*)/gm), (m) => boundaryOf(m[1]));
   const blocks = data.frames ?? [{ atoms: data.atoms, box: data.box }];
   const out: TrajectoryRecord[] = [];
   for (let k = 0; k < blocks.length; k++) {
@@ -282,7 +297,7 @@ export const dumpToRecords = (text: string): TrajectoryRecord[] => {
     const topo: Topology = last && sameTopo(last.topo, { id, type }) ? last.topo : { id, type };
     const box = blocks[k].box ?? data.box;
     if (!box) throw new Error('Invalid LAMMPS dump: a frame has no box');
-    const record: TrajectoryRecord = { step: Number.isFinite(steps[k]) ? steps[k] : k, x, box: simBoxOf(box), topo };
+    const record: TrajectoryRecord = { step: Number.isFinite(steps[k]) ? steps[k] : k, x, box: simBoxOf(box, bounds[k] ?? ALL_PERIODIC), topo };
     if (v) record.v = v;
     out.push(record);
   }

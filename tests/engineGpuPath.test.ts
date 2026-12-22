@@ -108,7 +108,7 @@ describe('computes and fixes that read the neighbor lists of a run on the GPU', 
 
 describe('forces of a run on the GPU', () => {
   it('starts the torques at zero every step', async () => {
-    await both(melt('fix 1 all nve/sphere\nfix 2 all addtorque 3.0 0.0 1.0\ncompute r all erotate/sphere', 'c_r'));
+    await both(melt('fix 1 all nve/sphere\nfix 2 all addtorque/atom 0.3 0.0 0.1\ncompute r all erotate/sphere', 'c_r'));
   });
 
   it('keeps the z differences once a thermostat moves atoms off the plane of a 2d system', async () => {
@@ -134,6 +134,10 @@ describe('runs that need the CPU pair term', () => {
 
   it('comm_modify group', async () => {
     await staysOnCpu(readFileSync('tests/oracle/w479comm_border_group.in', 'utf8'), /comm_modify group/);
+  });
+
+  it('fix pafi, which reads the forces on the ghost atoms', async () => {
+    await staysOnCpu(readFileSync('tests/oracle/w155mx_pafi_dyn.in', 'utf8'), /fix pafi/);
   });
 
   it('bonds longer than the ghost cutoff', async () => {

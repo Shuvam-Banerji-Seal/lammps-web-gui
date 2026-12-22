@@ -1,0 +1,132 @@
+colvarsTrajFrequency 5
+colvarsRestartFrequency 20
+
+colvar {
+  name dv
+  width 0.1
+  distanceVec {
+    group1 { atomNumbers 30 31 }
+    group2 {
+      atomNumbers 1 2 3 4 5 6 7 8
+      centerToReference on
+      rotateToReference on
+      refPositions (0.459454, 0.109061, -0.352392) (0.931299, 1.101292, -0.008020) (1.092044, 0.183960, 0.695814) (0.091853, 0.722526, 0.661344) (2.047986, 0.542392, 0.013015) (2.546116, 1.623150, 0.195022) (2.720164, 0.672030, 0.964946) (1.679059, 1.243389, 0.919231)
+    }
+  }
+}
+
+colvar {
+  name car
+  width 0.1
+  cartesian {
+    atoms {
+      atomNumbers 20 21 22 23 24
+      centerToReference on
+      rotateToReference on
+      fittingGroup { atomNumbers 101 102 103 104 105 106 107 }
+      refPositions (1.691120, 2.509725, 2.655923) (2.391516, 3.469588, 2.865899) (2.653885, 2.384472, 3.276320) (1.778884, 2.969712, 3.734593) (3.308677, 2.764304, 2.384075) (3.991747, 3.780237, 2.629915) (4.275536, 2.717914, 3.042906)
+    }
+  }
+}
+
+colvar {
+  name caro
+  width 0.1
+  cartesian {
+    atoms {
+      atomNumbers 150 151 152 153
+      centerToOrigin on
+      fittingGroup { atomNumbers 200 201 202 203 204 205 }
+      refPositions (0.7, 0.8, 0.9)
+    }
+    useY off
+  }
+}
+
+colvar {
+  name ori
+  width 0.1
+  orientation {
+    atoms {
+      atomNumbers 69 70 71 72 73 74
+      centerToReference on
+      rotateToReference on
+      refPositionsGroup { atomNumbers 1 2 3 4 5 6 7 8 }
+      refPositions (-0.056879, -0.016689, -0.033958) (0.872207, 0.843797, -0.197611) (1.024747, -0.002897, 0.638427) (0.181820, 0.806849, 0.849719) (1.640123, 0.033018, -0.406066) (2.445451, 0.830770, -0.595258) (2.687683, 0.031335, 0.225898) (1.819725, 0.873278, 0.405904)
+    }
+    refPositions (2.287665, 0.036947, 0.524153) (3.029644, 0.881806, 0.154882) (3.477361, -0.004060, 0.855392) (2.747123, 0.792173, 1.251206) (3.771328, -0.049248, -0.275600) (4.429773, 0.808919, -0.726615)
+  }
+}
+
+colvar {
+  name dvoff
+  width 0.1
+  distanceVec {
+    group1 {
+      atomNumbers 60 61
+      rotateToReference on
+      enableFitGradients off
+      fittingGroup { atomNumbers 200 201 202 203 204 205 }
+      refPositions (2.081556, 0.520325, 5.712585) (3.822906, -0.061406, 4.673181) (4.557589, 0.780724, 4.736222) (4.722516, -0.067002, 5.457140) (3.791095, 0.639816, 5.599154) (5.466643, -0.016650, 4.558589)
+    }
+    group2 { atomNumbers 64 }
+  }
+}
+
+colvar {
+  name tl
+  width 0.1
+  tilt {
+    atoms {
+      atomNumbers 101 102 103 104 105 106 107
+      centerToReference on
+      rotateToReference on
+      fittingGroup { atomNumbers 200 201 202 203 204 205 }
+      refPositions (1.767899, 0.758283, 6.297213) (3.623898, 0.567688, 5.332037) (4.184754, 1.589389, 5.502281) (4.417845, 0.638013, 6.200009) (3.390479, 1.232134, 6.250686) (5.273070, 0.972759, 5.380716)
+    }
+    axis (0.0, 1.0, 1.0)
+    refPositions (-0.101443, 3.211113, 2.557142) (0.158647, 4.339436, 2.910617) (0.624400, 3.406153, 3.465263) (-0.502766, 3.650916, 3.663566) (1.285045, 4.021097, 2.669308) (1.564163, 5.163507, 3.007965) (2.079226, 4.305557, 3.614737)
+  }
+}
+
+harmonic {
+  colvars dv
+  centers (0.2, 0.3, 0.4)
+  forceConstant 2.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars car
+  centers (0.00, 2.52, 0.84, 1.68, 1.68, 0.00, 2.52, 2.52, 0.00, 2.52, 1.68, 0.84, 1.68, 2.52, 0.84)
+  forceConstant 3.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars caro
+  centers (0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
+  forceConstant 0.5
+  outputEnergy on
+}
+
+harmonic {
+  colvars ori
+  centers (0.98, 0.1, 0.15, 0.05)
+  forceConstant 4.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars dvoff
+  centers (0.5, 0.5, 0.5)
+  forceConstant 1.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars tl
+  centers 0.7
+  forceConstant 5.0
+  outputEnergy on
+}

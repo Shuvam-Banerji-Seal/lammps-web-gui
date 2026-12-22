@@ -13,10 +13,12 @@
  * colvarcomp_distances.cpp (distance, distance_vec, distance_z, distance_xy, cartesian, gyration),
  * colvarcomp_angles.cpp (angle, dihedral), colvarcomp_distances.cpp rmsd (with init_permutation), colvartypes.cpp
  * rotation (build_correlation_matrix, compute_overlap_matrix, calc_optimal_rotation with MathEigen::Jacobi on 4x4)
- * and colvaratoms.cpp calc_required_properties, calc_apply_roto_translation, center_ref_pos, rotate,
+ * and colvaratoms.cpp parse_fitting_options, calc_required_properties, calc_apply_roto_translation, center_ref_pos,
+ * rotate, calc_fit_gradients, calc_fit_forces_impl, group_force_object (apply_force_with_fitting_group),
  * colvarcomp_rotations.cpp and colvartypes.h (orientationAngle, orientationProj, tilt, spinAngle, eulerPhi, eulerPsi,
  * eulerTheta; rotation::cos_theta, dcos_theta_dq, spin_angle, dspin_angle_dq), colvar_rotation_derivative.h
- * (prepare_derivative, project_force_to_C_from_dxdqi, project_force_to_group2), colvarcomp_coordnums.cpp/.h (coordnum, selfcoordnum, groupcoordnum, the
+ * (prepare_derivative, project_force_to_C_from_dxdqi, project_force_to_group1, project_force_to_group2),
+ * colvarcomp_coordnums.cpp/.h (coordnum, selfcoordnum, groupcoordnum, the
  * switching function and pair list), colvaratoms.cpp (atom_group parse, update_total_mass,
  * calc_center_of_mass, set_weighted_gradient, apply_colvar_force, apply_force), colvarbias.cpp and
  * colvarbias_restraint.cpp (the harmonic and harmonic_walls restraints), colvarbias_meta.cpp/.h (metadynamics: hills,
@@ -27,10 +29,12 @@
  * colvarproxy.cpp, colvarproxy_io.cpp (output streams, backup_file) and colvarproxy_lammps.cpp (init, setup, compute).
  *
  * The supported subset: the components distance, distanceVec, distanceZ, distanceXY, angle, dihedral, cartesian,
- * gyration, coordNum, selfCoordNum, groupCoord, rmsd with its default fit and atomPermutation, and the scalar
+ * gyration, coordNum, selfCoordNum, groupCoord, rmsd with atomPermutation, and the scalar
  * orientation components orientationAngle, orientationProj, tilt, spinAngle, eulerPhi, eulerPsi, eulerTheta, and the
  * quaternion orientation (quaternion dist2 and dist2_grad, normalized centres) (atom groups from
- * atomNumbers, atomNumbersRange or a dummyAtom), linear or polynomial combinations of components
+ * atomNumbers, atomNumbersRange, an indexGroup of an indexFile, atomsOfGroup or a dummyAtom, fitted with
+ * centerToReference, rotateToReference, centerToOrigin, refPositions or refPositionsFile, fittingGroup and
+ * enableFitGradients), linear or polynomial combinations of components
  * (componentCoeff, componentExp), periodic components (dihedral; distanceZ with period), the harmonic and
  * harmonicWalls restraints, metadynamics on one replica (hillWeight, hillWidth or gaussianSigmas, newHillFrequency,
  * useGrids with gridsUpdateFrequency, expandBoundaries, keepHills, wellTempered with biasTemperature, stepZeroData,
@@ -41,6 +45,7 @@
  */
 import { compileCFormat } from '../../engine/cformat';
 import { Conf, colvarsError, parseBool, parseInt10, parseReal, splitValues } from './config';
+import { type GroupFiles, loadCoords, readIndexFile } from './files';
 import { acos } from '../libm/acos';
 import { exp } from '../libm/exp';
 import { cos as libmCos, sin as libmSin } from '../libm/sincos';
@@ -116,6 +121,10 @@ export class ColvarsAtoms {
   force = new Float64Array(0);
   /** The list changed since the fix last built its tag list (modified_atom_list). */
   modified = false;
+  /** cvm::log, the session files, the units and the index groups, for the atom groups (set by the module). */
+  readonly io: GroupFiles = { log: () => {}, readFile: () => undefined, toInternal: (l) => l, indexGroups: new Map(), xyzReads: 0 };
+  /** named_atom_groups: the atom IDs of the groups given a name. */
+  readonly namedGroups = new Map<string, readonly number[]>();
 
   /** colvarproxy_lammps::init_atom: the slot of an atom ID, added on first use. */
   initAtom(id: number): number {
@@ -236,7 +245,90 @@ export class Boundaries {
   }
 }
 
-/** cvm::atom_group without fitting: the atoms of a component, their centre of mass and gradients. */
+/**
+ * rotation_derivative's prepare_derivative(use_dq) and project_force_to_C_from_dxdq: from the eigenvalues L and the
+ * eigenvectors Q (rows) of the overlap matrix, tmp_Q0Q0_L[p][i][j] = sum over k = 1..3 of (Qk[i] Q0[j]) / (L0 - Lk)
+ * Qk[p], then the force on the 9 elements of the correlation matrix (row-major) of a force (or dx/dq) on q; only0 takes
+ * the q0 term alone (project_force_to_C_from_dxdqi<0>).
+ */
+const projectDxdqToC = (Q: number[][], L: number[], dxdq: number[], only0 = false): number[] => {
+  const T: number[][][] = [];
+  for (let p = 0; p < 4; p++) {
+    T.push([]);
+    for (let i = 0; i < 4; i++) {
+      T[p].push([]);
+      for (let j = 0; j < 4; j++) {
+        T[p][i].push((Q[1][i] * Q[0][j]) / (L[0] - L[1]) * Q[1][p] + (Q[2][i] * Q[0][j]) / (L[0] - L[2]) * Q[2][p] + (Q[3][i] * Q[0][j]) / (L[0] - L[3]) * Q[3][p]);
+      }
+    }
+  }
+  const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < (only0 ? 1 : 4); i++) {
+    const f = dxdq[i], t = T[i];
+    C[0] += f * (t[0][0] + t[1][1] - t[2][2] - t[3][3]);
+    C[1] += f * (t[0][3] + t[1][2] + t[2][1] + t[3][0]);
+    C[2] += f * (-t[0][2] + t[1][3] - t[2][0] + t[3][1]);
+    C[3] += f * (-t[0][3] + t[1][2] + t[2][1] - t[3][0]);
+    C[4] += f * (t[0][0] - t[1][1] + t[2][2] - t[3][3]);
+    C[5] += f * (t[0][1] + t[1][0] + t[2][3] + t[3][2]);
+    C[6] += f * (t[0][2] + t[1][3] + t[2][0] + t[3][1]);
+    C[7] += f * (-t[0][1] - t[1][0] + t[2][3] + t[3][2]);
+    C[8] += f * (t[0][0] - t[1][1] - t[2][2] + t[3][3]);
+  }
+  return C;
+};
+
+/** rotation::calc_optimal_rotation of positions (x, y, z) onto the reference (correlation matrix C = r1^T r2). */
+const optimalRotation = (p1: Float64Array[], p2: Float64Array[], n: number): { q: number[]; L: number[]; Q: number[][] } => {
+  const [ax, ay, az] = p1, [bx, by, bz] = p2;
+  let xx = 0.0, xy = 0.0, xz = 0.0, yx = 0.0, yy = 0.0, yz = 0.0, zx = 0.0, zy = 0.0, zz = 0.0;
+  for (let i = 0; i < n; i++) {
+    xx += ax[i] * bx[i]; xy += ax[i] * by[i]; xz += ax[i] * bz[i];
+    yx += ay[i] * bx[i]; yy += ay[i] * by[i]; yz += ay[i] * bz[i];
+    zx += az[i] * bx[i]; zy += az[i] * by[i]; zz += az[i] * bz[i];
+  }
+  // compute_overlap_matrix
+  const S = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  S[0][0] = xx + yy + zz;
+  S[1][0] = yz - zy; S[0][1] = S[1][0];
+  S[2][0] = -xz + zx; S[0][2] = S[2][0];
+  S[3][0] = xy - yx; S[0][3] = S[3][0];
+  S[1][1] = xx - yy - zz;
+  S[2][1] = xy + yx; S[1][2] = S[2][1];
+  S[3][1] = xz + zx; S[1][3] = S[3][1];
+  S[2][2] = -xx + yy - zz;
+  S[3][2] = yz + zy; S[2][3] = S[3][2];
+  S[3][3] = -xx - yy + zz;
+  const { eval: L, rows } = jacobiRows(S, 4, true, 'Error: Too many iterations in jacobi diagonalization.\nThis is usually the result of an ill-defined set of atoms for rotational alignment (RMSD, rotateReference, etc).');
+  return { q: rows[0].slice(), L, Q: rows };
+};
+
+/** get_keyval of a list of positions, "(x, y, z) (x, y, z) ...". */
+const readPositions = (c: Conf, key: string): number[][] | undefined => {
+  const text = c.get(key);
+  return text === undefined ? undefined : splitValues(text).map((v) => {
+    if (!Array.isArray(v) || v.length !== 3) throw colvarsError(`Error: could not read the reference positions of "${key}" from "${text.trim()}".`);
+    return [...v];
+  });
+};
+
+/** refPositionsFile with refPositionsCol and refPositionsColValue (read only beside it), for the atoms of a group. */
+const readPositionsFile = (c: Conf, io: GroupFiles, ids: readonly number[], given = false): number[][] | undefined => {
+  const name = c.get('refPositionsFile');
+  if (name === undefined) return undefined;
+  if (given) throw colvarsError('Error: cannot specify "refPositionsFile" and "refPositions" at the same time.');
+  const col = c.get('refPositionsCol');
+  const value = col === undefined ? undefined : c.get('refPositionsColValue');
+  if (value !== undefined && parseReal(value, 'refPositionsColValue') === 0.0) throw colvarsError('Error: refPositionsColValue, if provided, must be non-zero.');
+  return loadCoords(io, name.trim(), ids, (col ?? '').trim());
+};
+
+/**
+ * cvm::atom_group: the atoms of a component, their centre of mass and of geometry and the gradients; optionally fitted
+ * to reference positions (centerToReference, rotateToReference, centerToOrigin, a fittingGroup), with the fit
+ * gradients that carry a component's gradient to the atoms that define the fit (calc_fit_gradients,
+ * calc_fit_forces_impl).
+ */
 class AtomGroup {
   readonly index: number[] = [];
   readonly ids: number[] = [];
@@ -250,30 +342,55 @@ class AtomGroup {
   /** calc_center_of_geometry. */
   readonly cog = [0, 0, 0];
 
-  /** f_ag_center and f_ag_rotate: the group is fitted to its reference positions (rmsd's default fit). */
+  /** f_ag_center, f_ag_rotate, f_ag_center_origin and f_ag_fit_gradients. */
   center = false;
   rotate = false;
+  centerOrigin = false;
+  fitGradients = false;
+  /** fittingGroup: the atoms that define the fit, if not the group itself. */
+  fitting: AtomGroup | null = null;
   /** The reference positions of the fit, centred (ref_pos after center_ref_pos), and their centre of geometry. */
   private refX = new Float64Array(0); private refY = new Float64Array(0); private refZ = new Float64Array(0);
   private readonly refCog = [0, 0, 0];
-  /** The optimal rotation of the last fit (rot.q). */
+  /** The optimal rotation of the last fit (rot.q), and the eigen-decomposition of its overlap matrix. */
   readonly q = [1, 0, 0, 0];
-  /** b_user_defined_fit: a fitting keyword was given in the group's configuration. */
+  private L: number[] = [0, 0, 0, 0];
+  private Q: number[][] = [];
+  /** atoms_pos_unrotated: the positions after centring and before the rotation (for the fit gradients). */
+  private ux = new Float64Array(0); private uy = new Float64Array(0); private uz = new Float64Array(0);
+  /** fit_gradients of the group used for the fit. */
+  private fgx = new Float64Array(0); private fgy = new Float64Array(0); private fgz = new Float64Array(0);
+  /** b_user_defined_fit: a centring or rotation keyword was given in the group's configuration. */
   userDefinedFit = false;
 
-  constructor(readonly atoms: ColvarsAtoms, readonly key: string, readonly description: string, conf: string, fitOk = false) {
+  constructor(readonly atoms: ColvarsAtoms, readonly key: string, readonly description: string, conf: string) {
     const c = new Conf(conf);
-    c.get('name');
-    for (const k of ['centerToOrigin', 'centerReference', 'centerToReference', 'rotateReference', 'rotateToReference']) {
-      const v = c.get(k);
-      if (v === undefined) continue;
-      // parse_fitting_options: any of these keywords makes the fit user-defined
-      this.userDefinedFit = true;
-      if (parseBool(v, k) || !fitOk) throw colvarsError(`Error: the atom group keyword "${k}" (fitting to reference positions, which needs the fit gradients) is not supported by the browser engine.`);
+    const name = c.get('name')?.trim();
+    if (name !== undefined) {
+      if (atoms.namedGroups.has(name)) throw colvarsError(`Error: this atom group cannot have the same name, "${name}", as another atom group.`);
+      atoms.namedGroups.set(name, this.ids);
     }
-    for (const k of ['atomsOfGroup', 'indexGroup', 'psfSegID', 'atomNameResidueRange', 'atomsFile', 'refPositions', 'refPositionsFile', 'fittingGroup']) {
-      if (c.get(k) !== undefined) throw colvarsError(`Error: the atom group keyword "${k}" is not supported by the browser engine (supported: atomNumbers, atomNumbersRange, dummyAtom, enableForces).`);
+    // atom_group::parse: the fitting features first (get_keyval_feature sets each to the value given or the default)
+    const flag = (k: string): boolean | undefined => { const v = c.get(k); return v === undefined ? undefined : parseBool(v, k); };
+    const co = flag('centerToOrigin');
+    this.centerOrigin = co ?? false;
+    let definedCenter = co !== undefined;
+    const cRef = flag('centerReference');
+    this.center = cRef ?? this.centerOrigin;
+    definedCenter ||= cRef !== undefined;
+    const cTo = flag('centerToReference');
+    this.center = cTo ?? this.center;
+    definedCenter ||= cTo !== undefined;
+    if (this.centerOrigin && !this.center) throw colvarsError('centerToReference may not be disabled if centerToOriginis enabled.');
+    const rRef = flag('rotateReference');
+    this.rotate = rRef ?? false;
+    const rTo = flag('rotateToReference');
+    this.rotate = rTo ?? this.rotate;
+    this.userDefinedFit = definedCenter || rRef !== undefined || rTo !== undefined;
+    for (const k of ['psfSegID', 'atomNameResidueRange']) {
+      if (c.get(k) !== undefined) throw colvarsError(`Error: the atom group keyword "${k}" is not supported by the browser engine (supported: atomNumbers, atomNumbersRange, indexGroup, atomsOfGroup, dummyAtom, enableForces, centerToReference, rotateToReference, centerToOrigin, refPositions, refPositionsFile, fittingGroup, enableFitGradients).`);
     }
+    if (c.get('atomsFile') !== undefined) throw colvarsError('Error: loading atom indices from a PDB file is currently not implemented in LAMMPS.');
     const seen = new Set<number>();
     const add = (id: number): void => {
       if (id < 0) throw colvarsError(`Error: invalid atom number ${id}`);
@@ -283,10 +400,26 @@ class AtomGroup {
       this.ids.push(id);
       this.index.push(atoms.initAtom(id));
     };
+    const of = c.get('atomsOfGroup')?.trim();
+    if (of !== undefined) {
+      const source = atoms.namedGroups.get(of);
+      if (!source) throw colvarsError(`Error: cannot find atom group with name ${of}.`);
+      if (source.length === 0) throw colvarsError('Error: source atom group contains no atoms".');
+      // Measured with native LAMMPS b332f28: add_atoms_of_group adds 1 to each ID (the library's IDs are zero-based,
+      // those of LAMMPS are not), so the atoms are those after the ones of the source group
+      atoms.io.log(`WARNING: as native LAMMPS does, atomsOfGroup takes atom N+1 for each atom N of the group "${of}"; list the atoms again (atomNumbers or indexGroup) to use the same ones.`);
+      for (const id of [...source]) add(id + 1);
+    }
     for (const v of c.all('atomNumbers')) {
       const nums = v.trim() === '' ? [] : v.trim().split(/\s+/);
       if (nums.length === 0) throw colvarsError('Error: no numbers provided for "atomNumbers".');
       for (const t of nums) add(parseInt10(t, 'atomNumbers'));
+    }
+    const ig = c.get('indexGroup')?.trim();
+    if (ig !== undefined) {
+      const list = atoms.io.indexGroups.get(ig);
+      if (!list) throw colvarsError(`Error: could not find index group ${ig} among those already provided.`);
+      for (const id of list) add(id);
     }
     for (const v of c.all('atomNumbersRange')) {
       const m = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(v);
@@ -305,14 +438,43 @@ class AtomGroup {
     const ef = c.get('enableForces');
     if (ef !== undefined) this.noforce = !parseBool(ef, 'enableForces');
     c.get('printAtomIDs');
+    // parse_fitting_options: the fit's own keywords are looked up only for a fitted group (without one, check_keywords
+    // finds them unread and stops), and refPositionsGroup, the old name, before fittingGroup
+    const fitted = this.center || this.rotate;
+    if (fitted) {
+      if (this.dummy) throw colvarsError('Error: centerToReference or rotateToReference cannot be defined for a dummy atom.');
+      let fgConf: string | undefined = c.all('refPositionsGroup')[0];
+      if (fgConf !== undefined) atoms.io.log('Warning: keyword "refPositionsGroup" is deprecated: please use "fittingGroup" instead.');
+      else fgConf = c.all('fittingGroup')[0];
+      if (fgConf !== undefined) {
+        atoms.io.log(`Within atom group "${key}":`);
+        this.fitting = new AtomGroup(atoms, 'fittingGroup', 'atom group "fittingGroup"', fgConf);
+      }
+      const gf = this.fitting ?? this;
+      const given = readPositions(c, 'refPositions') ?? [];
+      const ref = readPositionsFile(c, atoms.io, gf.ids, given.length > 0) ?? given;
+      if (!ref.length) throw colvarsError('Error: no reference positions provided.');
+      if (this.rotate && ref.length !== gf.ids.length) {
+        throw colvarsError(`Error: the number of reference positions provided(${ref.length}) does not match the number of atoms within "${key}" (${gf.ids.length}): to perform a rotational fit, these numbers should be equal.`);
+      }
+      this.setRef(ref);
+      if (this.rotate && !this.noforce) {
+        atoms.io.log(`Warning: atom group "${key}" will be aligned to a fixed orientation given by the reference positions provided.  If the internal structure of the group changes too much (i.e. its RMSD is comparable to its radius of gyration), the optimal rotation and its gradients may become discontinuous.  If that happens, use fittingGroup (or a different definition for it if already defined) to align the coordinates.`);
+      }
+    }
+    this.fitGradients = (flag('enableFitGradients') ?? true) && fitted;
     c.check(`atom group "${key}"`);
     const n = this.ids.length;
     this.px = new Float64Array(n); this.py = new Float64Array(n); this.pz = new Float64Array(n);
     this.gx = new Float64Array(n); this.gy = new Float64Array(n); this.gz = new Float64Array(n);
+    this.ux = new Float64Array(n); this.uy = new Float64Array(n); this.uz = new Float64Array(n);
+    const nf = (this.fitting ?? this).ids.length;
+    this.fgx = new Float64Array(nf); this.fgy = new Float64Array(nf); this.fgz = new Float64Array(nf);
   }
 
   /** update_total_mass: the sum of the masses (std::accumulate) and each atom's weight m/M. */
   setup(): void {
+    this.fitting?.setup();
     if (this.dummy) { this.totalMass = 1.0; return; }
     const n = this.ids.length;
     let total = 0.0;
@@ -323,43 +485,57 @@ class AtomGroup {
     if (total < 1e-15) throw colvarsError(`Error: ${this.description} has zero total mass.`);
   }
 
-  /** read_positions and calc_center_of_mass; a fitted group is then roto-translated onto its reference (calc_required_properties). */
+  /** cvc::read_data for one group: reset_atoms_data (the gradients), read_positions (with the fitting group's), then calc_required_properties. */
   calc(): void {
-    if (this.dummy) { this.com[0] = this.dummy[0]; this.com[1] = this.dummy[1]; this.com[2] = this.dummy[2]; return; }
+    this.gx.fill(0); this.gy.fill(0); this.gz.fill(0);
+    if (this.dummy) { this.com[0] = this.dummy[0]; this.com[1] = this.dummy[1]; this.com[2] = this.dummy[2]; this.cog[0] = this.dummy[0]; this.cog[1] = this.dummy[1]; this.cog[2] = this.dummy[2]; return; }
+    this.readPositions();
+    this.fitting?.readPositions();
+    this.calcCom();
+    if (this.center || this.rotate) {
+      this.fitting?.calcCog();
+      this.applyRotoTranslation();
+      // update COM and COG after fitting
+      this.calcCog();
+      this.calcComOnly();
+      this.fitting?.calcCog();
+    }
+  }
+
+  private readPositions(): void {
     const p = this.atoms.pos;
     for (let i = 0; i < this.ids.length; i++) {
       const k = 3 * this.index[i];
       this.px[i] = p[k]; this.py[i] = p[k + 1]; this.pz[i] = p[k + 2];
     }
-    this.calcCom();
-    if (this.center || this.rotate) {
-      this.applyRotoTranslation();
-      this.calcCom();
-    }
   }
 
-  /** calc_center_of_mass, then calc_center_of_geometry (cog /= size). */
+  /** calc_center_of_mass, then calc_center_of_geometry. */
   private calcCom(): void {
+    this.calcComOnly();
+    this.calcCog();
+  }
+
+  private calcComOnly(): void {
     let cx = 0.0, cy = 0.0, cz = 0.0;
     for (let i = 0; i < this.ids.length; i++) {
       const m = this.atoms.mass[this.index[i]];
       cx += m * this.px[i]; cy += m * this.py[i]; cz += m * this.pz[i];
     }
     this.com[0] = cx / this.totalMass; this.com[1] = cy / this.totalMass; this.com[2] = cz / this.totalMass;
+  }
+
+  /** calc_center_of_geometry: cog /= size. */
+  private calcCog(): void {
     const n = this.ids.length;
     let gx = 0.0, gy = 0.0, gz = 0.0;
     for (let i = 0; i < n; i++) { gx += this.px[i]; gy += this.py[i]; gz += this.pz[i]; }
     this.cog[0] = gx / n; this.cog[1] = gy / n; this.cog[2] = gz / n;
   }
 
-  /**
-   * The default fit of an rmsd group (rmsd::init: enable f_ag_center and f_ag_rotate, set_ref_pos_from_aos,
-   * center_ref_pos): the reference positions are centred on their centre of geometry.
-   */
-  enableFit(ref: number[][]): void {
+  /** set_ref_pos_from_aos and center_ref_pos: the reference positions centred on their centre of geometry. */
+  private setRef(ref: number[][]): void {
     const n = ref.length;
-    this.center = true;
-    this.rotate = true;
     this.refX = Float64Array.from(ref, (r) => r[0]); this.refY = Float64Array.from(ref, (r) => r[1]); this.refZ = Float64Array.from(ref, (r) => r[2]);
     let cx = 0.0, cy = 0.0, cz = 0.0;
     for (let i = 0; i < n; i++) { cx += this.refX[i]; cy += this.refY[i]; cz += this.refZ[i]; }
@@ -367,52 +543,60 @@ class AtomGroup {
     for (let i = 0; i < n; i++) { this.refX[i] -= this.refCog[0]; this.refY[i] -= this.refCog[1]; this.refZ[i] -= this.refCog[2]; }
   }
 
+  /** The default centring of a gyration group (gyration::init: f_ag_center on, fit gradients off). */
+  enableCenter(ref: number[][]): void {
+    this.center = true;
+    this.fitGradients = false;
+    this.setRef(ref);
+  }
+
+  /** The default fit of an rmsd group (rmsd::init: f_ag_center and f_ag_rotate on, fit gradients off). */
+  enableFit(ref: number[][]): void {
+    this.center = true;
+    this.rotate = true;
+    this.fitGradients = false;
+    this.setRef(ref);
+  }
+
+  private translate(t: number[]): void {
+    for (let i = 0; i < this.ids.length; i++) { this.px[i] += t[0]; this.py[i] += t[1]; this.pz[i] += t[2]; }
+  }
+
+  private rotatePositions(R: number[]): void {
+    const { px, py, pz } = this;
+    for (let i = 0; i < this.ids.length; i++) {
+      const nx = R[0] * px[i] + R[1] * py[i] + R[2] * pz[i];
+      const ny = R[3] * px[i] + R[4] * py[i] + R[5] * pz[i];
+      const nz = R[6] * px[i] + R[7] * py[i] + R[8] * pz[i];
+      px[i] = nx; py[i] = ny; pz[i] = nz;
+    }
+  }
+
   /**
-   * calc_apply_roto_translation: translate the centre of geometry to the origin, rotate by the optimal rotation onto
-   * the centred reference (rotation::calc_optimal_rotation: the correlation matrix, the overlap matrix S, its leading
-   * eigenvector from the Jacobi diagonalization as the quaternion), then translate to the reference's centre.
+   * calc_apply_roto_translation: translate the centre of geometry of the fitting atoms to the origin, keep the
+   * unrotated positions for the fit gradients, rotate by the optimal rotation of the fitting atoms onto the centred
+   * reference, then translate to the reference's centre (unless centerToOrigin).
    */
   private applyRotoTranslation(): void {
-    const n = this.ids.length;
-    const { px, py, pz } = this;
-    let gx = 0.0, gy = 0.0, gz = 0.0;
-    for (let i = 0; i < n; i++) { gx += px[i]; gy += py[i]; gz += pz[i]; }
-    gx /= n; gy /= n; gz /= n;
+    const gf = this.fitting ?? this;
     if (this.center) {
-      const tx = -1.0 * gx, ty = -1.0 * gy, tz = -1.0 * gz;
-      for (let i = 0; i < n; i++) { px[i] += tx; py[i] += ty; pz[i] += tz; }
+      const t = [-1.0 * gf.cog[0], -1.0 * gf.cog[1], -1.0 * gf.cog[2]];
+      this.translate(t);
+      this.fitting?.translate(t);
     }
+    if (this.fitGradients) { this.ux.set(this.px); this.uy.set(this.py); this.uz.set(this.pz); }
     if (this.rotate) {
-      let xx = 0.0, xy = 0.0, xz = 0.0, yx = 0.0, yy = 0.0, yz = 0.0, zx = 0.0, zy = 0.0, zz = 0.0;
-      for (let i = 0; i < n; i++) {
-        xx += px[i] * this.refX[i]; xy += px[i] * this.refY[i]; xz += px[i] * this.refZ[i];
-        yx += py[i] * this.refX[i]; yy += py[i] * this.refY[i]; yz += py[i] * this.refZ[i];
-        zx += pz[i] * this.refX[i]; zy += pz[i] * this.refY[i]; zz += pz[i] * this.refZ[i];
-      }
-      // compute_overlap_matrix
-      const S = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
-      S[0][0] = xx + yy + zz;
-      S[1][0] = yz - zy; S[0][1] = S[1][0];
-      S[2][0] = -xz + zx; S[0][2] = S[2][0];
-      S[3][0] = xy - yx; S[0][3] = S[3][0];
-      S[1][1] = xx - yy - zz;
-      S[2][1] = xy + yx; S[1][2] = S[2][1];
-      S[3][1] = xz + zx; S[1][3] = S[3][1];
-      S[2][2] = -xx + yy - zz;
-      S[3][2] = yz + zy; S[2][3] = S[3][2];
-      S[3][3] = -xx - yy + zz;
-      const { rows } = jacobiRows(S, 4, true, 'Error: Too many iterations in jacobi diagonalization.\nThis is usually the result of an ill-defined set of atoms for rotational alignment (RMSD, rotateReference, etc).');
-      for (let k = 0; k < 4; k++) this.q[k] = rows[0][k];
+      const r = optimalRotation([gf.px, gf.py, gf.pz], [this.refX, this.refY, this.refZ], gf.ids.length);
+      for (let k = 0; k < 4; k++) this.q[k] = r.q[k];
+      this.L = r.L;
+      this.Q = r.Q;
       const R = rotationMatrix(this.q);
-      for (let i = 0; i < n; i++) {
-        const nx = R[0] * px[i] + R[1] * py[i] + R[2] * pz[i];
-        const ny = R[3] * px[i] + R[4] * py[i] + R[5] * pz[i];
-        const nz = R[6] * px[i] + R[7] * py[i] + R[8] * pz[i];
-        px[i] = nx; py[i] = ny; pz[i] = nz;
-      }
+      this.rotatePositions(R);
+      this.fitting?.rotatePositions(R);
     }
-    if (this.center) {
-      for (let i = 0; i < n; i++) { px[i] += this.refCog[0]; py[i] += this.refCog[1]; pz[i] += this.refCog[2]; }
+    if (this.center && !this.centerOrigin) {
+      this.translate(this.refCog);
+      this.fitting?.translate(this.refCog);
     }
   }
 
@@ -425,11 +609,74 @@ class AtomGroup {
     }
   }
 
+  /**
+   * calc_fit_forces_impl: the centre of geometry term (minus the main vectors' sum, rotated back, over the number of
+   * fitting atoms) and the rotation term (the vectors projected on the rotation matrix with the unrotated positions,
+   * derivative_element_wise_product_sum to q, project_force_to_C_from_dxdq, project_force_to_group1 with the
+   * reference) for each atom of the fitting group.
+   */
+  private fitForces(main: (i: number) => number[], out: (j: number, f: number[]) => void): void {
+    const gf = this.fitting ?? this;
+    const ag = [0, 0, 0];
+    const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < this.ids.length; i++) {
+      const v = main(i);
+      if (this.center) { ag[0] += v[0]; ag[1] += v[1]; ag[2] += v[2]; }
+      if (this.rotate) {
+        C[0] += v[0] * this.ux[i]; C[1] += v[0] * this.uy[i]; C[2] += v[0] * this.uz[i];
+        C[3] += v[1] * this.ux[i]; C[4] += v[1] * this.uy[i]; C[5] += v[1] * this.uz[i];
+        C[6] += v[2] * this.ux[i]; C[7] += v[2] * this.uy[i]; C[8] += v[2] * this.uz[i];
+      }
+    }
+    let dxdq = [0, 0, 0, 0];
+    if (this.rotate) {
+      // quaternion::derivative_element_wise_product_sum
+      const [q0, q1, q2, q3] = this.q;
+      dxdq = [
+        2.0 * (q0 * C[0] - q3 * C[1] + q2 * C[2] + q3 * C[3] + q0 * C[4] - q1 * C[5] + -q2 * C[6] + q1 * C[7] + q0 * C[8]),
+        2.0 * (q1 * C[0] + q2 * C[1] + q3 * C[2] + q2 * C[3] - q1 * C[4] - q0 * C[5] + q3 * C[6] + q0 * C[7] - q1 * C[8]),
+        2.0 * (-q2 * C[0] + q1 * C[1] + q0 * C[2] + q1 * C[3] + q2 * C[4] + q3 * C[5] + -q0 * C[6] + q3 * C[7] - q2 * C[8]),
+        2.0 * (-q3 * C[0] - q0 * C[1] + q1 * C[2] + q0 * C[3] - q3 * C[4] + q2 * C[5] + q1 * C[6] + q2 * C[7] + q3 * C[8]),
+      ];
+    }
+    let atomGrad = ag;
+    if (this.center) {
+      if (this.rotate) {
+        const R = rotationMatrix([this.q[0], -this.q[1], -this.q[2], -this.q[3]]);
+        atomGrad = [R[0] * ag[0] + R[1] * ag[1] + R[2] * ag[2], R[3] * ag[0] + R[4] * ag[1] + R[5] * ag[2], R[6] * ag[0] + R[7] * ag[1] + R[8] * ag[2]];
+      }
+      const a = (-1.0) / gf.ids.length;
+      atomGrad = [atomGrad[0] * a, atomGrad[1] * a, atomGrad[2] * a];
+    }
+    const dxdC = this.rotate ? projectDxdqToC(this.Q, this.L, dxdq) : null;
+    for (let j = 0; j < gf.ids.length; j++) {
+      const f = [0, 0, 0];
+      if (this.center) { f[0] += atomGrad[0]; f[1] += atomGrad[1]; f[2] += atomGrad[2]; }
+      if (dxdC) {
+        // project_force_to_group1 (pos2: the centred reference)
+        const a2x = this.refX[j], a2y = this.refY[j], a2z = this.refZ[j];
+        f[0] += dxdC[0] * a2x + dxdC[1] * a2y + dxdC[2] * a2z;
+        f[1] += dxdC[3] * a2x + dxdC[4] * a2y + dxdC[5] * a2z;
+        f[2] += dxdC[6] * a2x + dxdC[7] * a2y + dxdC[8] * a2z;
+      }
+      out(j, f);
+    }
+  }
+
+  /** calc_fit_gradients: the fit gradients from the component's gradients of this group. */
+  calcFitGradients(): void {
+    if (this.dummy || !this.fitGradients) return;
+    this.fitForces((i) => [this.gx[i], this.gy[i], this.gz[i]], (j, f) => { this.fgx[j] = f[0]; this.fgy[j] = f[1]; this.fgz[j] = f[2]; });
+  }
+
   private checkForces(): void {
     if (this.noforce) throw colvarsError('Error: sending a force to a group that has "enableForces" set to off.');
   }
 
-  /** apply_colvar_force: each atom gets force times its gradient (rotated back to the lab frame when the group is rotated). */
+  /**
+   * apply_colvar_force: each atom gets force times its gradient (rotated back to the lab frame when the group is
+   * rotated); with fit gradients, each fitting atom gets force times its fit gradient.
+   */
   applyColvarForce(force: number): void {
     if (this.dummy) return;
     this.checkForces();
@@ -440,25 +687,59 @@ class AtomGroup {
         const g0 = this.gx[i], g1 = this.gy[i], g2 = this.gz[i];
         this.atoms.addForce(this.index[i], force * (R[0] * g0 + R[1] * g1 + R[2] * g2), force * (R[3] * g0 + R[4] * g1 + R[5] * g2), force * (R[6] * g0 + R[7] * g1 + R[8] * g2));
       }
-      return;
+    } else {
+      for (let i = 0; i < this.ids.length; i++) this.atoms.addForce(this.index[i], force * this.gx[i], force * this.gy[i], force * this.gz[i]);
     }
-    for (let i = 0; i < this.ids.length; i++) this.atoms.addForce(this.index[i], force * this.gx[i], force * this.gy[i], force * this.gz[i]);
+    if ((this.center || this.rotate) && this.fitGradients) {
+      const gf = this.fitting ?? this;
+      for (let j = 0; j < gf.ids.length; j++) gf.atoms.addForce(gf.index[j], force * this.fgx[j], force * this.fgy[j], force * this.fgz[j]);
+    }
   }
 
-  /** apply_force: each atom gets its weight times the vector force. */
+  /**
+   * group_force_object: atom forces given in the group's (fitted) frame. Without a fit they reach the atoms directly;
+   * with one they are collected, rotated back and applied, and with fit gradients their effect on the fit goes to the
+   * fitting atoms (apply_force_with_fitting_group).
+   */
+  applyAtomForces(fill: (add: (i: number, fx: number, fy: number, fz: number) => void) => void): void {
+    if (!(this.center || this.rotate)) {
+      fill((i, fx, fy, fz) => this.atoms.addForce(this.index[i], fx, fy, fz));
+      return;
+    }
+    const n = this.ids.length;
+    const fx = new Float64Array(n), fy = new Float64Array(n), fz = new Float64Array(n);
+    fill((i, ax, ay, az) => { fx[i] += ax; fy[i] += ay; fz[i] += az; });
+    if (this.dummy) return;
+    if (this.rotate) {
+      const R = rotationMatrix([this.q[0], -this.q[1], -this.q[2], -this.q[3]]);
+      for (let i = 0; i < n; i++) {
+        this.atoms.addForce(this.index[i], R[0] * fx[i] + R[1] * fy[i] + R[2] * fz[i], R[3] * fx[i] + R[4] * fy[i] + R[5] * fz[i], R[6] * fx[i] + R[7] * fy[i] + R[8] * fz[i]);
+      }
+    } else {
+      for (let i = 0; i < n; i++) this.atoms.addForce(this.index[i], fx[i], fy[i], fz[i]);
+    }
+    if (this.fitGradients) {
+      const gf = this.fitting ?? this;
+      this.fitForces((i) => [fx[i], fy[i], fz[i]], (j, f) => gf.atoms.addForce(gf.index[j], f[0], f[1], f[2]));
+    }
+  }
+
+  /** apply_force: each atom gets its weight times the vector force (through the group force object). */
   applyForce(f: number[]): void {
     if (this.dummy) return;
     this.checkForces();
-    for (let i = 0; i < this.ids.length; i++) {
-      const w = this.weight[i];
-      this.atoms.addForce(this.index[i], w * f[0], w * f[1], w * f[2]);
-    }
+    this.applyAtomForces((add) => {
+      for (let i = 0; i < this.ids.length; i++) {
+        const w = this.weight[i];
+        add(i, w * f[0], w * f[1], w * f[2]);
+      }
+    });
   }
 }
 
 /** colvar::cvc: one component of a colvar. */
 abstract class Component {
-  abstract readonly functionType: string;
+  abstract get functionType(): string;
   abstract readonly type: ValueType;
   x = new Float64Array(1);
   name = '';
@@ -477,6 +758,8 @@ abstract class Component {
    */
   lowerBoundary: number | null = null;
   upperBoundary: number | null = null;
+  /** f_cvc_explicit_gradient: the component sets atom gradients (all but distanceVec, cartesian and orientation). */
+  explicitGradient = true;
 
   /** cvc::init: the keywords every component reads. */
   protected initBase(c: Conf): void {
@@ -505,11 +788,20 @@ abstract class Component {
   /** provide(f_cvc_periodic): whether period and wrapAround may be given. */
   protected periodicAvailable(): boolean { return false; }
 
-  /** cvc::parse_group (fitOk: the component may fit the group to reference positions, rmsd). */
-  protected group(atoms: ColvarsAtoms, c: Conf, key: string, cvName: string, fitOk = false): AtomGroup {
-    const conf = c.get(key);
+  /** cvc::init_total_force_params: the total force is not computed, so the choice of the group it is taken on has no effect. */
+  protected initTotalForceParams(c: Conf): void {
+    for (const k of ['oneSiteSystemForce', 'oneSiteTotalForce']) {
+      const v = c.get(k);
+      if (v !== undefined) parseBool(v, k);
+    }
+  }
+
+  /** cvc::parse_group. */
+  protected group(atoms: ColvarsAtoms, c: Conf, key: string, cvName: string): AtomGroup {
+    // key_lookup without a saved position: the first block of that name counts, a second one is not looked at
+    const conf = c.all(key)[0];
     if (conf === undefined) throw colvarsError(`Error: definition for atom group "${key}" not found.`);
-    const g = new AtomGroup(atoms, key, `atom group "${key}" of colvar "${cvName}"`, conf, fitOk);
+    const g = new AtomGroup(atoms, key, `atom group "${key}" of colvar "${cvName}"`, conf);
     this.groups.push(g);
     return g;
   }
@@ -551,7 +843,7 @@ abstract class Component {
 
 /** colvar::distance: |COM2 - COM1| (minimum image). */
 class Distance extends Component {
-  readonly functionType: string = 'distance';
+  get functionType(): string { return 'distance'; }
   // cvc::init_as_distance: lower boundary 0
   lowerBoundary: number | null = 0.0;
   readonly type: ValueType = 'scalar';
@@ -564,8 +856,7 @@ class Distance extends Component {
     this.initBase(c);
     this.g1 = this.group(atoms, c, 'group1', cvName);
     this.g2 = this.group(atoms, c, 'group2', cvName);
-    const ostf = c.get('oneSiteTotalForce');
-    if (ostf !== undefined) parseBool(ostf, 'oneSiteTotalForce');
+    this.initTotalForceParams(c);
   }
 
   calcValue(): void {
@@ -586,7 +877,8 @@ class Distance extends Component {
 
 /** colvar::distance_vec: COM2 - COM1 (minimum image), a 3-vector. */
 class DistanceVec extends Distance {
-  readonly functionType: string = 'distanceVec';
+  get functionType(): string { return 'distanceVec'; }
+  explicitGradient = false;
   readonly type: ValueType = '3vector';
   private readonly tmp = [0, 0, 0];
 
@@ -623,8 +915,9 @@ class DistanceVec extends Distance {
 
 /** colvar::cartesian: the selected coordinates of the atoms, atom by atom. */
 class Cartesian extends Component {
-  readonly functionType = 'cartesian';
+  get functionType(): string { return 'cartesian'; }
   readonly type: ValueType = 'vector';
+  explicitGradient = false;
   private readonly atomsGroup: AtomGroup;
   private readonly axes: number[] = [];
 
@@ -653,10 +946,12 @@ class Cartesian extends Component {
     if (g.noforce) return;
     // as the library does, one force vector is reused from atom to atom (axes not used keep their earlier values)
     const fv = [0.0, 0.0, 0.0];
-    for (let ia = 0; ia < g.ids.length; ia++) {
-      for (let j = 0; j < dim; j++) fv[this.axes[j]] = f[dim * ia + j];
-      g.atoms.addForce(g.index[ia], fv[0], fv[1], fv[2]);
-    }
+    g.applyAtomForces((add) => {
+      for (let ia = 0; ia < g.ids.length; ia++) {
+        for (let j = 0; j < dim; j++) fv[this.axes[j]] = f[dim * ia + j];
+        add(ia, fv[0], fv[1], fv[2]);
+      }
+    });
   }
 
   /** (x1 - x2).norm2() of a vector1d. */
@@ -685,7 +980,7 @@ const unit3 = (v: number[]): number[] => { const n = norm3(v); return n > 0.0 ? 
 
 /** colvar::angle: the angle at the centre of mass of group2, in degrees. */
 class Angle extends Component {
-  readonly functionType = 'angle';
+  get functionType(): string { return 'angle'; }
   // cvc::init_as_angle: boundaries 0 and 180
   lowerBoundary: number | null = 0.0;
   upperBoundary: number | null = 180.0;
@@ -704,8 +999,7 @@ class Angle extends Component {
     this.g1 = this.group(atoms, c, 'group1', cvName);
     this.g2 = this.group(atoms, c, 'group2', cvName);
     this.g3 = this.group(atoms, c, 'group3', cvName);
-    const ostf = c.get('oneSiteTotalForce');
-    if (ostf !== undefined) parseBool(ostf, 'oneSiteTotalForce');
+    this.initTotalForceParams(c);
   }
 
   calcValue(): void {
@@ -734,7 +1028,7 @@ class Angle extends Component {
 
 /** colvar::dihedral: the dihedral angle of four centres of mass, in degrees, periodic over 360. */
 class Dihedral extends Component {
-  readonly functionType = 'dihedral';
+  get functionType(): string { return 'dihedral'; }
   // cvc::init_as_periodic_angle: boundaries -180 and 180
   lowerBoundary: number | null = -180.0;
   upperBoundary: number | null = 180.0;
@@ -752,8 +1046,7 @@ class Dihedral extends Component {
     this.period = 360.0;
     this.initBase(c);
     this.g = ['group1', 'group2', 'group3', 'group4'].map((k) => this.group(atoms, c, k, cvName));
-    const ostf = c.get('oneSiteTotalForce');
-    if (ostf !== undefined) parseBool(ostf, 'oneSiteTotalForce');
+    this.initTotalForceParams(c);
   }
 
   calcValue(): void {
@@ -793,7 +1086,7 @@ class Dihedral extends Component {
 
 /** colvar::distance_z: the projection of main - ref on a fixed axis, or on the axis from ref to ref2. */
 class DistanceZ extends Component {
-  readonly functionType: string = 'distanceZ';
+  get functionType(): string { return 'distanceZ'; }
   readonly type: ValueType = 'scalar';
   protected periodicAvailable(): boolean { return true; }
   protected readonly main: AtomGroup;
@@ -825,8 +1118,7 @@ class DistanceZ extends Component {
         this.axis = a;
       }
     }
-    const ostf = c.get('oneSiteTotalForce');
-    if (ostf !== undefined) parseBool(ostf, 'oneSiteTotalForce');
+    this.initTotalForceParams(c);
   }
 
   calcValue(): void {
@@ -862,7 +1154,7 @@ class DistanceZ extends Component {
 
 /** colvar::distance_xy: the length of the part of main - ref perpendicular to the axis. */
 class DistanceXY extends DistanceZ {
-  readonly functionType: string = 'distanceXY';
+  get functionType(): string { return 'distanceXY'; }
   // distance_xy: cvc::init_as_distance, lower boundary 0
   lowerBoundary: number | null = 0.0;
   // provide(f_cvc_periodic, false): the inherited distanceZ flag is withdrawn
@@ -885,7 +1177,7 @@ class DistanceXY extends DistanceZ {
   }
 
   calcGradients(): void {
-    // as the library does, a zero value leaves the gradients of the step before
+    // a zero value has no direction: the gradients stay at the zeros of reset_atoms_data
     if (this.x[0] === 0.0) return;
     const xInv = 1.0 / this.x[0];
     const o = this.ortho;
@@ -905,31 +1197,26 @@ class DistanceXY extends DistanceZ {
 
 /** colvar::gyration: the radius of gyration of the atoms about their own centre of geometry. */
 class Gyration extends Component {
-  readonly functionType = 'gyration';
+  get functionType(): string { return 'gyration'; }
   // cvc::init_as_distance: lower boundary 0
   lowerBoundary: number | null = 0.0;
   readonly type: ValueType = 'scalar';
   private readonly atomsGroup: AtomGroup;
 
-  constructor(atoms: ColvarsAtoms, c: Conf, cvName: string) {
+  constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext) {
     super();
     this.initBase(c);
     this.atomsGroup = this.group(atoms, c, 'atoms', cvName);
     if (this.atomsGroup.dummy) throw colvarsError('Error: the "atoms" group of a gyration component cannot be a dummy atom.');
+    // gyration::init: without explicit fitting parameters the group is centred (f_ag_center) on a reference of one
+    // point at the origin, so its positions are moved by -COG and then by (0, 0, 0); the fit gradients stay off
+    if (this.atomsGroup.userDefinedFit) ctx.log('WARNING: explicit fitting parameters were provided for atom group "atoms".');
+    else this.atomsGroup.enableCenter([[0, 0, 0]]);
   }
 
   calcValue(): void {
-    // gyration::init enables f_ag_center on a reference of one point at the origin: the positions are moved by
-    // -COG (calc_apply_roto_translation), then by the reference centre (0, 0, 0); fit gradients stay off
+    // x = sqrt(sum of pos^2 / N) over the group's (fitted) positions, stored x of every atom, then y, then z
     const g = this.atomsGroup, n = g.ids.length;
-    let cx = 0.0, cy = 0.0, cz = 0.0;
-    for (let i = 0; i < n; i++) { cx += g.px[i]; cy += g.py[i]; cz += g.pz[i]; }
-    cx /= n; cy /= n; cz /= n;
-    const tx = -1.0 * cx, ty = -1.0 * cy, tz = -1.0 * cz;
-    for (let i = 0; i < n; i++) {
-      g.px[i] = (g.px[i] + tx) + 0.0; g.py[i] = (g.py[i] + ty) + 0.0; g.pz[i] = (g.pz[i] + tz) + 0.0;
-    }
-    // the positions are stored x of every atom, then y, then z, and summed in that order
     let r = 0.0;
     for (let i = 0; i < n; i++) r += g.px[i] * g.px[i];
     for (let i = 0; i < n; i++) r += g.py[i] * g.py[i];
@@ -988,7 +1275,7 @@ const switchingFunction = (l2: number, en: number, ed: number, usePairlist: bool
  * their distance), selfCoordNum (over the pairs i < j of group1) and groupCoord (between the two centres of mass).
  */
 class CoordNum extends Component {
-  readonly functionType: string;
+  get functionType(): string { return this.kind; }
   readonly type: ValueType = 'scalar';
   private readonly g1: AtomGroup;
   private readonly g2: AtomGroup | null;
@@ -1004,9 +1291,8 @@ class CoordNum extends Component {
   private pairlistFreq = 100;
   private pairlist: Uint8Array | null = null;
 
-  constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext, kind: 'coordNum' | 'selfCoordNum' | 'groupCoord' = 'coordNum') {
+  constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext, private readonly kind: 'coordNum' | 'selfCoordNum' | 'groupCoord' = 'coordNum') {
     super();
-    this.functionType = kind;
     // the default cutoff, 4 A in the units of the input (proxy->angstrom_to_internal)
     const r0 = 4.0 * ctx.angstrom;
     this.updateCutoffs([r0, r0, r0]);
@@ -1107,9 +1393,7 @@ class CoordNum extends Component {
     const rebuild = usePl && stepRelative % this.pairlistFreq === 0;
     if (this.g2 === null) { this.selfLoop(usePl, rebuild); return; }
     const g1 = this.g1, g2 = this.g2;
-    // cvc::read_data reset the gradients; the loop sums the pair terms into them
-    g1.gx.fill(0); g1.gy.fill(0); g1.gz.fill(0);
-    g2.gx.fill(0); g2.gy.fill(0); g2.gz.fill(0);
+    // cvc::read_data reset the gradients (AtomGroup.calc); the loop sums the pair terms into them
     const n1 = this.center1 ? 1 : g1.ids.length, n2 = this.center2 ? 1 : g2.ids.length;
     const com1 = g1.com, com2 = g2.com;
     const cg1 = [0.0, 0.0, 0.0], cg2 = [0.0, 0.0, 0.0];
@@ -1154,7 +1438,6 @@ class CoordNum extends Component {
   /** selfcoordnum_sequential_loop: the pairs i < j of group1, in order. */
   private selfLoop(usePl: boolean, rebuild: boolean): void {
     const g = this.g1, n = g.ids.length;
-    g.gx.fill(0); g.gy.fill(0); g.gz.fill(0);
     const diff = [0, 0, 0], p1 = [0, 0, 0], p2 = [0, 0, 0], G = [0, 0, 0];
     const d = { dFdl2: 0.0 };
     let x = 0.0;
@@ -1207,6 +1490,8 @@ abstract class OrientationBase extends Component {
   protected refQuat = [1.0, 0.0, 0.0, 0.0];
   private L: number[] = [0, 0, 0, 0];
   private Q: number[][] = [];
+  /** shifted_pos: the positions about their centre of geometry. */
+  private readonly sx: Float64Array; private readonly sy: Float64Array; private readonly sz: Float64Array;
 
   constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext) {
     super();
@@ -1215,24 +1500,20 @@ abstract class OrientationBase extends Component {
     const g = this.group(atoms, c, 'atoms', cvName);
     this.atomsGroup = g;
     if (g.dummy || g.ids.length === 0) throw colvarsError('Error: no atoms defined for atom group "atoms".');
-    let ref: number[][] = [];
-    const rp = c.get('refPositions');
-    if (rp !== undefined) {
+    let ref = readPositions(c, 'refPositions') ?? [];
+    if (ref.length) {
       ctx.log('Using reference positions from input file.');
-      ref = splitValues(rp).map((v) => {
-        if (!Array.isArray(v) || v.length !== 3) throw colvarsError(`Error: could not read the reference positions of "refPositions" from "${rp.trim()}".`);
-        return [...v];
-      });
       if (ref.length !== g.ids.length) throw colvarsError('Error: reference positions do not match the number of requested atoms.');
     }
-    if (c.get('refPositionsFile') !== undefined) throw colvarsError('Error: the orientation keyword "refPositionsFile" (reading coordinates from a file) is not supported by the browser engine; give the positions with refPositions.');
-    for (const k of ['refPositionsCol', 'refPositionsColValue']) c.get(k);
+    // a file replaces the positions given in the input
+    ref = readPositionsFile(c, atoms.io, g.ids) ?? ref;
     if (!ref.length) throw colvarsError('Error: must define a set of reference coordinates.');
     // the reference centred on its centre of geometry (ref_cog /= size, then ref_pos[i] -= ref_cog)
     const n = ref.length;
     let gx = 0.0, gy = 0.0, gz = 0.0;
     for (const r of ref) { gx += r[0]; gy += r[1]; gz += r[2]; }
     gx /= n; gy /= n; gz /= n;
+    this.sx = new Float64Array(n); this.sy = new Float64Array(n); this.sz = new Float64Array(n);
     this.refX = Float64Array.from(ref, (r) => r[0] - gx); this.refY = Float64Array.from(ref, (r) => r[1] - gy); this.refZ = Float64Array.from(ref, (r) => r[2] - gz);
     const cq = c.get('closestToQuaternion');
     if (cq !== undefined) {
@@ -1249,30 +1530,13 @@ abstract class OrientationBase extends Component {
   protected fit(): void {
     const g = this.atomsGroup;
     const n = g.ids.length;
+    // positions_shifted(-cog)
     const tx = -1.0 * g.cog[0], ty = -1.0 * g.cog[1], tz = -1.0 * g.cog[2];
-    let xx = 0.0, xy = 0.0, xz = 0.0, yx = 0.0, yy = 0.0, yz = 0.0, zx = 0.0, zy = 0.0, zz = 0.0;
-    for (let i = 0; i < n; i++) {
-      const sx = g.px[i] + tx, sy = g.py[i] + ty, sz = g.pz[i] + tz;
-      const rx = this.refX[i], ry = this.refY[i], rz = this.refZ[i];
-      xx += rx * sx; xy += rx * sy; xz += rx * sz;
-      yx += ry * sx; yy += ry * sy; yz += ry * sz;
-      zx += rz * sx; zy += rz * sy; zz += rz * sz;
-    }
-    const S = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
-    S[0][0] = xx + yy + zz;
-    S[1][0] = yz - zy; S[0][1] = S[1][0];
-    S[2][0] = -xz + zx; S[0][2] = S[2][0];
-    S[3][0] = xy - yx; S[0][3] = S[3][0];
-    S[1][1] = xx - yy - zz;
-    S[2][1] = xy + yx; S[1][2] = S[2][1];
-    S[3][1] = xz + zx; S[1][3] = S[3][1];
-    S[2][2] = -xx + yy - zz;
-    S[3][2] = yz + zy; S[2][3] = S[3][2];
-    S[3][3] = -xx - yy + zz;
-    const { eval: L, rows } = jacobiRows(S, 4, true, 'Error: Too many iterations in jacobi diagonalization.\nThis is usually the result of an ill-defined set of atoms for rotational alignment (RMSD, rotateReference, etc).');
-    this.L = L;
-    this.Q = rows;
-    for (let k = 0; k < 4; k++) this.q[k] = rows[0][k];
+    for (let i = 0; i < n; i++) { this.sx[i] = g.px[i] + tx; this.sy[i] = g.py[i] + ty; this.sz[i] = g.pz[i] + tz; }
+    const r = optimalRotation([this.refX, this.refY, this.refZ], [this.sx, this.sy, this.sz], n);
+    this.L = r.L;
+    this.Q = r.Q;
+    for (let k = 0; k < 4; k++) this.q[k] = r.q[k];
   }
 
   /**
@@ -1298,33 +1562,7 @@ abstract class OrientationBase extends Component {
   }
 
   /** prepare_derivative(use_dq) and project_force_to_C_from_dxdq (or only its q0 term). */
-  protected dxdC(dxdq: number[], only0 = false): number[] {
-    const { Q, L } = this;
-    const T: number[][][] = [];
-    for (let p = 0; p < 4; p++) {
-      T.push([]);
-      for (let i = 0; i < 4; i++) {
-        T[p].push([]);
-        for (let j = 0; j < 4; j++) {
-          T[p][i].push((Q[1][i] * Q[0][j]) / (L[0] - L[1]) * Q[1][p] + (Q[2][i] * Q[0][j]) / (L[0] - L[2]) * Q[2][p] + (Q[3][i] * Q[0][j]) / (L[0] - L[3]) * Q[3][p]);
-        }
-      }
-    }
-    const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < (only0 ? 1 : 4); i++) {
-      const f = dxdq[i], t = T[i];
-      C[0] += f * (t[0][0] + t[1][1] - t[2][2] - t[3][3]);
-      C[1] += f * (t[0][3] + t[1][2] + t[2][1] + t[3][0]);
-      C[2] += f * (-t[0][2] + t[1][3] - t[2][0] + t[3][1]);
-      C[3] += f * (-t[0][3] + t[1][2] + t[2][1] - t[3][0]);
-      C[4] += f * (t[0][0] - t[1][1] + t[2][2] - t[3][3]);
-      C[5] += f * (t[0][1] + t[1][0] + t[2][3] + t[3][2]);
-      C[6] += f * (t[0][2] + t[1][3] + t[2][0] + t[3][1]);
-      C[7] += f * (-t[0][1] - t[1][0] + t[2][3] + t[3][2]);
-      C[8] += f * (t[0][0] - t[1][1] - t[2][2] + t[3][3]);
-    }
-    return C;
-  }
+  protected dxdC(dxdq: number[], only0 = false): number[] { return projectDxdqToC(this.Q, this.L, dxdq, only0); }
 }
 
 /**
@@ -1332,8 +1570,9 @@ abstract class OrientationBase extends Component {
  * closestToQuaternion); a force on it reaches the atoms through the derivative of q (apply_force).
  */
 class Orientation extends OrientationBase {
-  readonly functionType: string = 'orientation';
+  get functionType(): string { return 'orientation'; }
   readonly type: ValueType = 'quaternion';
+  explicitGradient = false;
   x = new Float64Array(4);
 
   calcValue(): void {
@@ -1349,10 +1588,12 @@ class Orientation extends OrientationBase {
     const q = this.q, r = this.refQuat;
     const sign = q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3] >= 0.0 ? 1.0 : -1.0;
     const C = this.dxdC([f[0], f[1], f[2], f[3]]);
-    for (let ia = 0; ia < g.ids.length; ia++) {
-      const v = this.toGroup2(ia, C);
-      g.atoms.addForce(g.index[ia], sign * v[0], sign * v[1], sign * v[2]);
-    }
+    g.applyAtomForces((add) => {
+      for (let ia = 0; ia < g.ids.length; ia++) {
+        const v = this.toGroup2(ia, C);
+        add(ia, sign * v[0], sign * v[1], sign * v[2]);
+      }
+    });
   }
 
   dist2(a: Float64Array, b: Float64Array): number { return quaternionDist2(a, b); }
@@ -1362,7 +1603,7 @@ class Orientation extends OrientationBase {
 
 /** colvar::orientation_angle: 2 acos(|q0|) in degrees. */
 class OrientationAngle extends OrientationBase {
-  readonly functionType: string = 'orientationAngle';
+  get functionType(): string { return 'orientationAngle'; }
   protected setupType(): void { this.lowerBoundary = 0.0; this.upperBoundary = 180.0; }
   calcValue(): void {
     this.fit();
@@ -1379,7 +1620,7 @@ class OrientationAngle extends OrientationBase {
 
 /** colvar::orientation_proj: 2 q0^2 - 1. */
 class OrientationProj extends OrientationBase {
-  readonly functionType: string = 'orientationProj';
+  get functionType(): string { return 'orientationProj'; }
   protected setupType(): void { this.lowerBoundary = 0.0; this.upperBoundary = 1.0; }
   calcValue(): void {
     this.fit();
@@ -1392,7 +1633,7 @@ class OrientationProj extends OrientationBase {
 
 /** colvar::tilt: rotation::cos_theta(axis), the cosine of the tilt about the axis (default z, normalized). */
 class Tilt extends OrientationBase {
-  readonly functionType: string = 'tilt';
+  get functionType(): string { return 'tilt'; }
   protected axis = [0.0, 0.0, 1.0];
   protected setupType(): void { this.lowerBoundary = -1.0; this.upperBoundary = 1.0; }
 
@@ -1447,7 +1688,7 @@ class Tilt extends OrientationBase {
 
 /** colvar::spin_angle: rotation::spin_angle(axis) in degrees, periodic (period 360). */
 class SpinAngle extends Tilt {
-  readonly functionType: string = 'spinAngle';
+  get functionType(): string { return 'spinAngle'; }
   protected setupType(): void {
     // cvc::init_as_periodic_angle
     this.periodic = true;
@@ -1482,17 +1723,9 @@ class SpinAngle extends Tilt {
 }
 
 /** colvar::euler_phi, euler_psi and euler_theta: the Euler angles of the optimal rotation, in degrees. */
-class EulerAngle extends OrientationBase {
-  readonly functionType: string;
-
-  constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext, readonly kind: 'eulerPhi' | 'eulerPsi' | 'eulerTheta') {
-    super(atoms, c, cvName, ctx);
-    this.functionType = kind;
-    if (kind === 'eulerTheta') { this.lowerBoundary = 0.0; this.upperBoundary = 180.0; }
-  }
-
+abstract class EulerAngle extends OrientationBase {
   protected setupType(): void {
-    // eulerPhi and eulerPsi: cvc::init_as_periodic_angle (eulerTheta resets this in its constructor: init_as_angle)
+    // eulerPhi and eulerPsi: cvc::init_as_periodic_angle
     this.periodic = true;
     this.period = 360.0;
     this.lowerBoundary = -180.0;
@@ -1503,15 +1736,15 @@ class EulerAngle extends OrientationBase {
   calcValue(): void {
     this.fit();
     const [q0, q1, q2, q3] = this.q;
-    if (this.kind === 'eulerPhi') this.x[0] = Math.atan2(2 * (q0 * q1 + q2 * q3), 1 - 2 * (q1 * q1 + q2 * q2)) * (180.0 / Math.PI);
-    else if (this.kind === 'eulerPsi') this.x[0] = Math.atan2(2 * (q0 * q3 + q1 * q2), 1 - 2 * (q2 * q2 + q3 * q3)) * (180.0 / Math.PI);
+    if (this.functionType === 'eulerPhi') this.x[0] = Math.atan2(2 * (q0 * q1 + q2 * q3), 1 - 2 * (q1 * q1 + q2 * q2)) * (180.0 / Math.PI);
+    else if (this.functionType === 'eulerPsi') this.x[0] = Math.atan2(2 * (q0 * q3 + q1 * q2), 1 - 2 * (q2 * q2 + q3 * q3)) * (180.0 / Math.PI);
     else this.x[0] = Math.asin(2 * (q0 * q2 - q3 * q1)) * (180.0 / Math.PI);
   }
 
   calcGradients(): void {
     const [q0, q1, q2, q3] = this.q;
     let d: number[];
-    if (this.kind === 'eulerPhi') {
+    if (this.functionType === 'eulerPhi') {
       const den = (2 * q0 * q1 + 2 * q2 * q3) * (2 * q0 * q1 + 2 * q2 * q3) + (-2 * q1 * q1 - 2 * q2 * q2 + 1) * (-2 * q1 * q1 - 2 * q2 * q2 + 1);
       d = [
         (180.0 / Math.PI) * 2 * q1 * (-2 * q1 * q1 - 2 * q2 * q2 + 1) / den,
@@ -1519,7 +1752,7 @@ class EulerAngle extends OrientationBase {
         (180.0 / Math.PI) * (-4 * q2 * (-2 * q0 * q1 - 2 * q2 * q3) + 2 * q3 * (-2 * q1 * q1 - 2 * q2 * q2 + 1)) / den,
         (180.0 / Math.PI) * 2 * q2 * (-2 * q1 * q1 - 2 * q2 * q2 + 1) / den,
       ];
-    } else if (this.kind === 'eulerPsi') {
+    } else if (this.functionType === 'eulerPsi') {
       const den = (2 * q0 * q3 + 2 * q1 * q2) * (2 * q0 * q3 + 2 * q1 * q2) + (-2 * q2 * q2 - 2 * q3 * q3 + 1) * (-2 * q2 * q2 - 2 * q3 * q3 + 1);
       d = [
         (180.0 / Math.PI) * 2 * q3 * (-2 * q2 * q2 - 2 * q3 * q3 + 1) / den,
@@ -1535,6 +1768,15 @@ class EulerAngle extends OrientationBase {
   }
 }
 
+class EulerPhi extends EulerAngle { get functionType(): string { return 'eulerPhi'; } }
+class EulerPsi extends EulerAngle { get functionType(): string { return 'eulerPsi'; } }
+/** colvar::euler_theta: cvc::init_as_angle, not periodic. */
+class EulerTheta extends EulerAngle {
+  get functionType(): string { return 'eulerTheta'; }
+  protected setupType(): void { this.lowerBoundary = 0.0; this.upperBoundary = 180.0; }
+  protected periodicAvailable(): boolean { return false; }
+}
+
 /**
  * colvar::rmsd: the RMSD of the group "atoms" from refPositions after the optimal fit (by default the group is
  * centred and rotated onto the reference: rmsd::init enables f_ag_center and f_ag_rotate, and the fit gradients are
@@ -1542,7 +1784,7 @@ class EulerAngle extends OrientationBase {
  * (2 N rmsd), rotated back to the lab frame when the forces are applied.
  */
 class Rmsd extends Component {
-  readonly functionType = 'rmsd';
+  get functionType(): string { return 'rmsd'; }
   readonly type: ValueType = 'scalar';
   // cvc::init_as_distance: lower boundary 0
   lowerBoundary: number | null = 0.0;
@@ -1554,20 +1796,16 @@ class Rmsd extends Component {
   constructor(atoms: ColvarsAtoms, c: Conf, cvName: string, ctx: ComponentContext) {
     super();
     this.initBase(c);
-    const g = this.group(atoms, c, 'atoms', cvName, true);
+    const g = this.group(atoms, c, 'atoms', cvName);
     this.atomsGroup = g;
     if (g.dummy || g.ids.length === 0) throw colvarsError('Error: no atoms defined for atom group "atoms".');
-    if (c.get('refPositionsFile') !== undefined) throw colvarsError('Error: the rmsd keyword "refPositionsFile" (reading coordinates from a file) is not supported by the browser engine; give the positions with refPositions.');
-    for (const k of ['refPositionsCol', 'refPositionsColValue']) c.get(k);
-    const rp = c.get('refPositions');
-    if (rp === undefined) throw colvarsError('Error: no reference positions for RMSD; use either refPositions of refPositionsFile.');
-    const ref = splitValues(rp).map((v) => {
-      if (!Array.isArray(v) || v.length !== 3) throw colvarsError(`Error: could not read the reference positions of "refPositions" from "${rp.trim()}".`);
-      return [...v];
-    });
-    if (ref.length !== g.ids.length) {
-      throw colvarsError(`Error: the number of reference positions provided (${ref.length}) does not match the number of atoms of group "atoms" (${g.ids.length}).`);
+    // the file is looked up only without refPositions (with both, check_keywords finds refPositionsFile unread)
+    const given = readPositions(c, 'refPositions');
+    if (given !== undefined && given.length !== g.ids.length) {
+      throw colvarsError(`Error: the number of reference positions provided (${given.length}) does not match the number of atoms of group "atoms" (${g.ids.length}).`);
     }
+    const ref = given ?? readPositionsFile(c, atoms.io, g.ids);
+    if (ref === undefined) throw colvarsError('Error: no reference positions for RMSD; use either refPositions of refPositionsFile.');
     if (g.userDefinedFit) ctx.log('WARNING: explicit fitting parameters were provided for atom group "atoms".');
     else {
       ctx.log('Enabling "centerToReference" and "rotateToReference", to minimize RMSD before calculating it as a variable: if this is not the desired behavior, disable them explicitly within the "atoms" block.');
@@ -1649,10 +1887,10 @@ const COMPONENTS: Record<string, (atoms: ColvarsAtoms, c: Conf, cvName: string, 
   tilt: (a, c, n, x) => new Tilt(a, c, n, x),
   spinangle: (a, c, n, x) => new SpinAngle(a, c, n, x),
   rmsd: (a, c, n, x) => new Rmsd(a, c, n, x),
-  gyration: (a, c, n) => new Gyration(a, c, n),
-  eulerphi: (a, c, n, x) => new EulerAngle(a, c, n, x, 'eulerPhi'),
-  eulerpsi: (a, c, n, x) => new EulerAngle(a, c, n, x, 'eulerPsi'),
-  eulertheta: (a, c, n, x) => new EulerAngle(a, c, n, x, 'eulerTheta'),
+  gyration: (a, c, n, x) => new Gyration(a, c, n, x),
+  eulerphi: (a, c, n, x) => new EulerPhi(a, c, n, x),
+  eulerpsi: (a, c, n, x) => new EulerPsi(a, c, n, x),
+  eulertheta: (a, c, n, x) => new EulerTheta(a, c, n, x),
 };
 const LIBRARY_COMPONENTS = [
   'distanceDir', 'distanceInv', 'distancePairs', 'dipoleMagnitude', 'dipoleAngle',
@@ -1738,7 +1976,13 @@ export class Colvar {
       }
     }
     for (const [lower, make] of Object.entries(COMPONENTS)) {
-      for (const v of c.all(lower)) this.cvcs.push(make(atoms, new Conf(v), this.name, ctx));
+      for (const v of c.all(lower)) {
+        const cc = new Conf(v);
+        const cvc = make(atoms, cc, this.name, ctx);
+        // init_components_type: the component must have read every keyword of its block
+        cc.check(`component "${cvc.functionType}" of colvar "${this.name}"`);
+        this.cvcs.push(cvc);
+      }
     }
     c.check(`colvar "${this.name}"`);
     if (this.cvcs.length === 0) throw colvarsError(`Error: no valid components were provided for this collective variable.`);
@@ -1827,6 +2071,8 @@ export class Colvar {
       cvc.readData(bc);
       cvc.calcValue(stepRelative);
       cvc.calcGradients();
+      // cvc::calc_fit_gradients: the chain rule through the fit of each group, for explicit gradients
+      if (cvc.explicitGradient) for (const g of cvc.groups) g.calcFitGradients();
     }
     this.x.fill(0);
     if (this.type === 'scalar') {
@@ -2897,7 +3143,11 @@ export class ColvarsModule {
     this.host.writeFile(name, text, false);
   }
 
-  constructor(private readonly host: ColvarsHost) {}
+  constructor(private readonly host: ColvarsHost) {
+    this.atoms.io.log = (t) => host.log(t);
+    this.atoms.io.readFile = (name) => host.readFile(name);
+    this.atoms.io.toInternal = (l) => l * this.angstrom;
+  }
 
   /** colvarproxy::add_config. */
   addConfig(cmd: 'config' | 'configfile', text: string): void {
@@ -2936,10 +3186,13 @@ export class ColvarsModule {
   private readConfig(text: string): void {
     const c = new Conf(text);
     // parse_global_params
-    c.get('logLevel'); c.get('debugGradientsStepSize'); c.get('monitorEigenvalueCrossing'); c.get('eigenvalueCrossingThreshold');
+    c.get('logLevel'); c.get('debugGradientsStepSize'); c.get('eigenvalueCrossingThreshold');
+    // rotation::monitor_crossings keeps the sign of the quaternion of the step before, which the rotations here do not
+    const monitor = c.get('monitorEigenvalueCrossing');
+    if (monitor !== undefined && parseBool(monitor, 'monitorEigenvalueCrossing')) throw colvarsError('Error: the Colvars keyword "monitorEigenvalueCrossing" is not supported by the browser engine.');
     const units = c.get('units');
     if (units !== undefined) throw colvarsError('Error: the Colvars keyword "units" is not supported by the browser engine (the colvars use the units of the LAMMPS input).');
-    if (c.all('indexFile').length) throw colvarsError('Error: the Colvars keyword "indexFile" is not supported by the browser engine.');
+    for (const f of c.all('indexFile')) readIndexFile(this.atoms.io, f.trim());
     c.get('smp');
     const an = c.get('analysis');
     if (an !== undefined) parseBool(an, 'analysis');

@@ -54,14 +54,11 @@ describe('fix colvars: the supported subset and its refusals', () => {
     const cn = await run({ 'a.colvars': 'colvar {\n  name t\n  inertia {\n    atoms { atomNumbers 1 2 3 }\n  }\n}\n' },
       `${BOX}fix 2 all colvars a.colvars\nrun 0\n`);
     expect(cn.error).toMatch(/Colvars component "inertia" is not supported by the browser engine \(supported: distance, distanceVec, distanceZ, distanceXY, angle, dihedral, cartesian, gyration, coordNum, selfCoordNum, groupCoord, rmsd, orientation, orientationAngle, orientationProj, tilt, spinAngle, eulerPhi, eulerPsi, eulerTheta\)/);
-    // rmsd (colvar::rmsd::init): reference positions are required and must match the group; an explicit fit needs the
-    // fit gradients, which are not ported
+    // rmsd (colvar::rmsd::init): reference positions are required and must match the group
     const rm = (body: string) => run({ 'a.colvars': `colvar {\n  name r\n  rmsd {\n${body}  }\n}\n` }, `${BOX}fix 2 all colvars a.colvars\nrun 0\n`);
     expect((await rm('    atoms { atomNumbers 1 2 3 }\n')).error).toMatch(/no reference positions for RMSD; use either refPositions of refPositionsFile/);
     expect((await rm('    atoms { atomNumbers 1 2 3 }\n    refPositions (0,0,0) (1,0,0)\n')).error)
       .toMatch(/the number of reference positions provided \(2\) does not match the number of atoms of group "atoms" \(3\)/);
-    expect((await rm('    atoms { atomNumbers 1 2 3\n      rotateToReference on }\n    refPositions (0,0,0) (1,0,0) (0,1,0)\n')).error)
-      .toMatch(/atom group keyword "rotateToReference" .* is not supported by the browser engine/);
     expect((await rm('    atoms { atomNumbers 1 2 3 }\n    refPositions (0,0,0) (1,0,0) (0,1,0)\n')).error).toBeNull();
     // orientation components (colvar::orientation::init): reference coordinates are required and must match the group
     const or = (body: string) => run({ 'a.colvars': `colvar {\n  name o\n  orientationAngle {\n${body}  }\n}\n` }, `${BOX}fix 2 all colvars a.colvars\nrun 0\n`);
@@ -75,6 +72,121 @@ describe('fix colvars: the supported subset and its refusals', () => {
     expect(meta.error).toMatch(/hillWeight must be provided, and a positive number/);
     const kw = await run({ 'a.colvars': config('harmonic {\n  colvars d\n  centers 1.0\n  springiness 3\n}\n') }, `${BOX}fix 2 all colvars a.colvars\nrun 0\n`);
     expect(kw.error).toMatch(/keyword "springiness" is not supported, or not recognized in this context/);
+  });
+
+  // Measured with native LAMMPS b332f28: each configuration below gives the "colvars: ..." line quoted here, or runs
+  it('reads the fit of an atom group as the library does (parse_fitting_options)', async () => {
+    const REF3 = 'refPositions (0,0,0) (1,0,0) (0,1,0)\n';
+    const go = (fit: string, atoms = 'atomNumbers 1 2 3') => run(
+      { 'a.colvars': `colvar {\n  name d\n  distance {\n    group1 {\n${atoms}\n${fit}    }\n    group2 { atomNumbers 9 10 }\n  }\n}\n` },
+      `${BOX}fix 2 all colvars a.colvars\nthermo_style custom step f_2[1][1]\nrun 0\n`);
+    const logged = (r: { events: EngineEvent[] }) => r.events.map((e) => (e.kind === 'log' ? e.text : '')).join('\n');
+    // the fit's own keywords are read only when the group is fitted: without a fit they are errors, not ignored
+    expect((await go('fittingGroup { atomNumbers 5 6 7 }\n')).error).toMatch(/keyword "fittingGroup" is not supported, or not recognized in this context/);
+    expect((await go(REF3)).error).toMatch(/keyword "refPositions" is not supported, or not recognized in this context/);
+    // enableFitGradients is always read
+    expect((await go('enableFitGradients off\n')).error).toBeNull();
+    expect((await go('centerToOrigin on\ncenterToReference off\nrefPositions (0,0,0)\n')).error).toMatch(/centerToReference may not be disabled if centerToOriginis enabled\./);
+    expect((await go('centerToReference on\n')).error).toMatch(/no reference positions provided/);
+    expect((await go('rotateToReference on\nrefPositions (0,0,0) (1,0,0)\n')).error)
+      .toMatch(/the number of reference positions provided\(2\) does not match the number of atoms within "group1" \(3\): to perform a rotational fit, these numbers should be equal/);
+    expect((await go('centerToReference on\nrefPositions (0,0,0)\n', 'dummyAtom (1,1,1)')).error).toMatch(/centerToReference or rotateToReference cannot be defined for a dummy atom/);
+    // refPositionsGroup, the old name of fittingGroup, is read first; a fittingGroup beside it is then an error
+    const old = await go(`centerToReference on\nrefPositionsGroup { atomNumbers 6 7 8 }\n${REF3}`);
+    expect(old.error).toBeNull();
+    expect(logged(old)).toMatch(/keyword "refPositionsGroup" is deprecated: please use "fittingGroup" instead/);
+    expect((await go(`centerToReference on\nfittingGroup { atomNumbers 5 6 7 }\nrefPositionsGroup { atomNumbers 6 7 8 }\n${REF3}`)).error)
+      .toMatch(/keyword "fittingGroup" is not supported, or not recognized in this context/);
+  });
+
+  // Measured with native LAMMPS b332f28: the errors, the atoms taken and the positions read below
+  it('reads index files, named groups and XYZ reference files as the library does', async () => {
+    const files = {
+      'g.ndx': '[ one ]\n1 2 3\n4 5\n[ two ]\n 7 9 8\n[ three ]\n10',
+      'bad.ndx': '[one]\n1 2 3\n',
+      'stop.ndx': '[ one ]\n1 2 3\n[two]\n4 5\n',
+      're.ndx': '[ one ]\n1 2 4\n',
+      'part.xyz': '3\ncomment\nAr 1.0 0.1 0.2\nAr 2.0 0.3 0.4\nAr 3.0 0.5 0.6',
+      'short.xyz': '2\ncomment\nAr 1.0 0.1 0.2\nAr 2.0 0.3 0.4\n',
+      'junk.xyz': '3\ncomment\nAr 1.0 0.1 0.2\nAr 2.0 x 0.4\nAr 3.0 0.5 0.6\n',
+      'all.xyz': `32\ncomment\n${Array.from({ length: 32 }, (_, i) => `Ar ${0.01 * (i + 1)} ${0.02 * (i + 1)} 0.25 extra`).join('\n')}\n`,
+    };
+    const go = (text: string, thermo = 'f_2[1][1]') => run({ ...files, 'a.colvars': text }, `${BOX}fix 2 all colvars a.colvars\nthermo_style custom step ${thermo}\nrun 0\n`);
+    const first = (r: { events: EngineEvent[] }) => r.events.find((e): e is Extract<EngineEvent, { kind: 'thermo' }> => e.kind === 'thermo')!.row;
+    const logged = (r: { events: EngineEvent[] }) => r.events.map((e) => (e.kind === 'log' ? e.text : '')).join('\n');
+    const dist = (g: string, head = 'indexFile g.ndx') => `${head}\ncolvar {\n  name d\n  distance {\n    group1 {\n      ${g}\n    }\n    group2 { atomNumbers 20 }\n  }\n}\n`;
+    const value = async (text: string) => { const r = await go(text); expect(r.error).toBeNull(); return first(r)['f_2[1][1]']; };
+    // index groups: the last group of a file may end without a newline; the same file may be read twice
+    expect(await value(dist('indexGroup two'))).toBe(await value(dist('atomNumbers 7 9 8', '')));
+    expect(await value(dist('indexGroup three'))).toBe(await value(dist('atomNumbers 10', '')));
+    expect(await value(dist('indexGroup one', 'indexFile g.ndx\nindexFile g.ndx'))).toBe(await value(dist('atomNumbersRange 1-5', '')));
+    expect((await go(dist('indexGroup four'))).error).toMatch(/could not find index group four among those already provided/);
+    expect((await go(dist('indexGroup one', 'indexFile bad.ndx'))).error).toMatch(/in parsing index file "bad\.ndx"/);
+    expect((await go(dist('indexGroup two', 'indexFile stop.ndx'))).error).toMatch(/could not find index group two/);
+    expect((await go(dist('indexGroup one', 'indexFile no.ndx'))).error).toMatch(/cannot open index file "no\.ndx"/);
+    expect((await go(dist('indexGroup one', 'indexFile g.ndx\nindexFile re.ndx'))).error).toMatch(/the index group "one" was redefined/);
+    // atomsOfGroup takes the atoms after those of the source group, and says so
+    const two = (g: string) => `colvar {\n  name a\n  distance {\n    group1 {\n      name aa\n      atomNumbers 5 9\n    }\n    group2 { atomNumbers 20 }\n  }\n}\n${dist(g, '')}`.replace('name d', 'name b');
+    const named = await go(two('atomsOfGroup aa'), 'f_2[2][1]');
+    expect(named.error).toBeNull();
+    expect(first(named)['f_2[2][1]']).toBe(await value(dist('atomNumbers 6 10', '')));
+    expect(logged(named)).toMatch(/WARNING: as native LAMMPS does, atomsOfGroup takes atom N\+1 for each atom N of the group "aa"/);
+    expect((await go(dist('atomsOfGroup zz', ''))).error).toMatch(/cannot find atom group with name zz/);
+    expect((await go(two('name aa\n      atomNumbers 7'))).error).toMatch(/this atom group cannot have the same name, "aa", as another atom group/);
+    expect((await go(dist('atomsFile a.pdb\n      atomsCol B', ''))).error).toMatch(/loading atom indices from a PDB file is currently not implemented in LAMMPS/);
+    // a centred fit onto the position of one atom puts the atom there: the colvar reads the file back
+    const at = (atoms: string, file: string) => `colvar {\n  name d\n  distanceVec {\n    group1 { dummyAtom (0,0,0) }\n    group2 {\n      atomNumbers ${atoms}\n      centerToReference on\n      refPositionsFile ${file}\n    }\n  }\n}\n`;
+    const full = await go(at('5', 'all.xyz'), 'f_2[1][1] f_2[1][2] f_2[1][3]');
+    expect(full.error).toBeNull();
+    // atom 5 gets the line of atom 6, as in native, with a warning
+    expect(first(full)['f_2[1][1]']).toBeCloseTo(0.06, 14);
+    expect(first(full)['f_2[1][2]']).toBeCloseTo(0.12, 14);
+    expect(logged(full)).toMatch(/"all\.xyz" has more atoms \(32\) than the group \(1\)\. As native LAMMPS does, atom N gets the position in the line of atom N\+1/);
+    // the last atom has no line: native goes on with the position read before it, here it is an error
+    expect((await go(at('5 32', 'all.xyz'))).error).toMatch(/"all\.xyz" has no line for atom 32/);
+    expect((await go(at('1 2 3', 'short.xyz'))).error).toMatch(/File "short\.xyz" contains fewer atoms \(2\) than expected \(3\)/);
+    expect((await go(at('30', 'part.xyz'))).error).toMatch(/File "part\.xyz" contains fewer atoms \(3\) than expected \(30\)/);
+    expect((await go(at('1 2 3', 'none.xyz'))).error).toMatch(/cannot open XYZ file "none\.xyz"/);
+    expect((await go(at('1 2 3', 'junk.xyz'))).error).toMatch(/cannot parse XYZ file "junk\.xyz"/);
+    expect((await go(at('1 2 3', 'ref.pdb'))).error).toMatch(/loading atomic coordinates from a PDB file is currently not implemented in LAMMPS/);
+    // rmsd reads the file only without refPositions; orientation lets the file replace them; a group's fit refuses both
+    const REF3 = 'refPositions (0,0,0) (1,0,0) (0,1,0)';
+    const comp = (c: string, body: string) => `colvar {\n  name d\n  ${c} {\n    atoms { atomNumbers 1 2 3 }\n    ${body}\n  }\n}\n`;
+    expect((await go(comp('rmsd', 'refPositionsFile part.xyz'))).error).toBeNull();
+    expect((await go(comp('rmsd', `${REF3}\n    refPositionsFile part.xyz`))).error).toMatch(/keyword "refPositionsFile" is not supported, or not recognized in this context/);
+    expect((await go(comp('rmsd', 'refPositionsFile part.xyz\n    refPositionsCol B'))).error).toMatch(/PDB column may not be specified for XYZ coordinate files/);
+    expect(await value(comp('orientationAngle', `${REF3}\n    refPositionsFile part.xyz`))).toBe(await value(comp('orientationAngle', 'refPositionsFile part.xyz')));
+    expect((await go(at('1 2 3', 'part.xyz').replace('refPositionsFile', 'refPositions (0,0,0)\n      refPositionsFile'))).error)
+      .toMatch(/cannot specify "refPositionsFile" and "refPositions" at the same time/);
+    // the sign tracking of the quaternion is not ported: refused, not ignored
+    expect((await go(`monitorEigenvalueCrossing on\n${dist('atomNumbers 1', '')}`)).error).toMatch(/"monitorEigenvalueCrossing" is not supported by the browser engine/);
+    expect((await go(`monitorEigenvalueCrossing off\n${dist('atomNumbers 1', '')}`)).error).toBeNull();
+  });
+
+  it('carries the force of a fitted group to the fitting atoms, so the total force stays zero', async () => {
+    // a centred fit makes the colvar invariant under a translation of the group and its fitting atoms together: with
+    // the fit gradients the bias forces on them sum to zero; without, the group is pulled by a net force
+    const force = async (extra: string) => {
+      const r = await run({ 'a.colvars': `colvar {\n  name d\n  distance {\n    group1 {\n      atomNumbers 1 2 3\n      centerToReference on\n      fittingGroup { atomNumbers 9 10 11 12 }\n      refPositions (0.2,0.1,0)\n${extra}    }\n    group2 { dummyAtom (3,1,1) }\n  }\n}\nharmonic {\n  colvars d\n  centers 0.5\n  forceConstant 7\n}\n` },
+        `${BOX}pair_coeff 1 1 0.0 1.0 2.5\nfix 2 all colvars a.colvars\ncompute fx all reduce sum fx fy fz\ncompute fm all reduce max fx fy fz\nthermo_style custom step c_fx[1] c_fx[2] c_fx[3] c_fm[1]\nrun 0\n`);
+      expect(r.error).toBeNull();
+      const row = r.events.find((e): e is Extract<EngineEvent, { kind: 'thermo' }> => e.kind === 'thermo')!.row;
+      return { net: Math.hypot(row['c_fx[1]'], row['c_fx[2]'], row['c_fx[3]']), max: row['c_fm[1]'] };
+    };
+    const on = await force('');
+    expect(Math.abs(on.max)).toBeGreaterThan(0.1);
+    expect(on.net).toBeLessThan(1e-12);
+    expect((await force('      enableFitGradients off\n')).net).toBeGreaterThan(0.1);
+  });
+
+  // Measured with native LAMMPS b332f28: f_2 37.6018298300843, f_2[1][1] 74.2328566386029
+  it('takes eulerTheta as an angle that is not periodic (euler_theta: init_as_angle)', async () => {
+    const r = await run({ 'a.colvars': `colvar {\n  name c\n  eulerTheta {\n    atoms { atomNumbers 1 2 3 4 }\n    refPositions (0.0, 0.0, 0.0) (1.0, 0.1, 0.0) (0.0, 1.0, 0.2) (0.1, 0.2, 1.0)\n  }\n}\nharmonic {\n  colvars c\n  centers -200.0\n  forceConstant 0.001\n}\n` },
+      `${BOX}fix 2 all colvars a.colvars\nthermo_style custom step f_2 f_2[1][1]\nthermo_modify norm no\nrun 0\n`);
+    expect(r.error).toBeNull();
+    const row = r.events.find((e): e is Extract<EngineEvent, { kind: 'thermo' }> => e.kind === 'thermo')!.row;
+    expect(row['f_2[1][1]']).toBeCloseTo(74.2328566386029, 11);
+    expect(row.f_2).toBeCloseTo(37.6018298300843, 11);
   });
 
   it('checks the grid parameters and the metadynamics keywords as the library does', async () => {

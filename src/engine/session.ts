@@ -13,6 +13,7 @@ import { ensureStyles, LAZY_COMMANDS, styleNames } from './styles';
 import { evaluateBoolean } from './boolean';
 import { CpuForceBackend } from './cpu/forces';
 import { RunCancelled, QuitSignal } from './errors';
+import { EngineLoadError } from './loadFailure';
 import { ACCEL_ALIASES } from './accelAliases';
 import { normalizeFileName } from './fileName';
 
@@ -322,6 +323,7 @@ export class Session {
       if (e instanceof EngineError) throw e;
       const where = frame && frame.name !== 'cell' ? ` (in ${frame.name})` : '';
       const err = new EngineError((e instanceof Error ? e.message : String(e)) + where, this.line, this.command);
+      if (e instanceof EngineLoadError) err.cause = e;
       this.io.emit({ kind: 'error', message: err.message, line: err.line, command: err.command });
       throw err;
     }

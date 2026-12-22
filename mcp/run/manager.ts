@@ -246,9 +246,10 @@ export class RunManager implements Runner {
       } else if (e.kind === 'log') run.addLog(e.text);
       else if (e.kind === 'error') run.error = e.message;
       else if (e.kind === 'perf') run.speed = `${e.stepsPerSec >= 100 ? Math.round(e.stepsPerSec) : e.stepsPerSec.toPrecision(3)} steps/s`;
-    } else if (m.type === 'file') {
+    } else if (m.type === 'threads') run.notes.push(m.note);
+    else if (m.type === 'file') {
       if (!run.write(m.name, m.text, m.append, m.at)) run.finish('error', `the run wrote more than ${MAX_FILES / 2 ** 20} MB of files; dump less often`);
-    } else if (m.type === 'finished') run.finish(m.ok ? 'finished' : m.cancelled ? 'stopped' : 'error', m.ok || m.cancelled ? null : 'the engine stopped without a message');
+    } else if (m.type === 'finished') run.finish(m.ok ? 'finished' : m.cancelled ? 'stopped' : 'error', m.ok || m.cancelled ? null : m.reason ?? 'the engine stopped without a message');
   }
 
   private find(id: string): Run {

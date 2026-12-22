@@ -36,7 +36,7 @@ export class ModuleErrorBoundary extends React.Component<Props, State> {
         <p className="text-sm font-semibold">{this.props.name} stopped with an error</p>
         <p className="max-w-md break-words text-xs leading-relaxed opacity-75">
           {staleChunk
-            ? 'A newer version of the site was published while this tab was open. Reload to load it.'
+            ? 'A part of the site did not load: the connection was interrupted, or a newer version was published while this tab was open. Reload to load it.'
             : error.message || String(error)}
         </p>
         <div className="flex gap-2">

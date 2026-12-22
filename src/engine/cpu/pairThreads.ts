@@ -5,8 +5,9 @@ import { THREADED_NAMES, isTwoPass } from './threadedPairs';
 import { GPL_KERNEL_PAIRS, GPL_THREADED_PAIRS, loadGplThreadedPair } from '../lazyStyles';
 import { CpuForceBackend } from './forces';
 import {
-  ACC_LEN, CHUNKS_PER_THREAD, CTL_WORDS, atomChunk, DONE, DONE2, FAILED, NEXT, NEXT2, NOT_DONE, MAX_PAIR_SLOTS, PHASE, READY, readyIndex, cloneableFields, sumForces, pairFromFactory, sameShape, splitRanges, type PairThreadMessage, type PairWorkerLike,
+  ACC_LEN, CHUNKS_PER_THREAD, CTL_WORDS, atomChunk, DONE, DONE2, FAILED, NEXT, NEXT2, NOT_DONE, MAX_PAIR_SLOTS, PHASE, READY, readyIndex, cloneableFields, sumForces, pairFromFactory, sameShape, splitRanges, type PairThreadMessage, type PairThreadReport, type PairWorkerLike,
 } from './pairThreadsCore';
+import { isLoadError, RETRY_AFTER } from '../loadFailure';
 import { countOwners, halfBinsPairs, specialPairs, type HalfBins, type ListSegment, type NeighborThreads, type SpecialBins } from './neighborKernel';
 import { PPPM_PARAMS, pppmField, pppmSpread, pppmWeights, weightScratch, writePppmParams, type PppmGrid } from '../force/kspace/pppmKernel';
 import { fftPassCount, fftPassLines } from '../force/fft';
@@ -142,11 +143,51 @@ export class SharedPairThreads implements NeighborThreads {
     this.parallelSum = spawn === spawnPairWorker;
     this.chunksBuf = shared(4 * (CHUNKS_PER_THREAD * Math.max(1, threads) + 1));
     this.chunks = new Int32Array(this.chunksBuf);
-    for (let k = 0; k < threads - 1; k++) {
-      const w = spawn();
-      w.postMessage({ type: 'init', ctl: this.ctlBuf, index: k } satisfies PairThreadMessage);
-      this.workers.push(w);
-    }
+    for (let k = 0; k < threads - 1; k++) this.start(k, spawn, 0);
+  }
+
+  /**
+   * Hears that a file of the threads did not load: null when a worker never started (every call then runs on the engine
+   * thread), otherwise the style or term that stays there. Told once for each.
+   */
+  onLost: ((what: string | null) => void) | null = null;
+  private readonly lost = new Set<string | null>();
+  private readonly restarts = new Set<ReturnType<typeof setTimeout>>();
+
+  private tellLost(what: string | null): void {
+    if (this.lost.has(what)) return;
+    this.lost.add(what);
+    this.onLost?.(what);
+  }
+
+  /**
+   * Starts worker k. A worker whose script does not load is replaced by a new one, twice. No loop runs before all the
+   * workers have started (READY), and the new one gets what was sent to them until then (tell).
+   */
+  private start(k: number, spawn: () => PairWorkerLike, tries: number): void {
+    const w = spawn();
+    this.workers[k] = w;
+    w.onmessage = (ev: MessageEvent<PairThreadReport>) => { if (ev.data?.type === 'not-loaded') this.tellLost(ev.data.what); };
+    w.onerror = (ev) => {
+      // an error with a message comes from code that runs; a script that did not load has none
+      if (ev.message || this.workers[k] !== w) return;
+      w.terminate();
+      if (tries >= RETRY_AFTER.length) { this.tellLost(null); return; }
+      const timer = setTimeout(() => { this.restarts.delete(timer); this.start(k, spawn, tries + 1); }, RETRY_AFTER[tries]);
+      this.restarts.add(timer);
+    };
+    w.postMessage({ type: 'init', ctl: this.ctlBuf, index: k } satisfies PairThreadMessage);
+    for (const m of this.early) w.postMessage(m);
+  }
+
+  /** The styles and arrays sent before every worker had started. */
+  private early: PairThreadMessage[] = [];
+
+  /** Sends a style or its arrays to every worker, those to come included. */
+  private tell(msg: PairThreadMessage): void {
+    if (this.threadsUp()) this.early = [];
+    else this.early.push(msg);
+    for (const w of this.workers) w.postMessage(msg);
   }
 
   /**
@@ -158,9 +199,18 @@ export class SharedPairThreads implements NeighborThreads {
   async preload(names: readonly string[]): Promise<void> {
     for (const name of names) {
       if (this.gplUrls.has(name) || !(GPL_THREADED_PAIRS.includes(name) || GPL_KERNEL_PAIRS.includes(name))) continue;
-      const g = await loadGplThreadedPair(name);
+      const g = await this.loadGpl(name);
       if (g) this.gplUrls.set(name, g.url);
     }
+  }
+
+  /** loadGplThreadedPair; null, and told, when the file does not load: the style then runs on the engine thread. */
+  private loadGpl(name: string): ReturnType<typeof loadGplThreadedPair> {
+    return loadGplThreadedPair(name).catch((e: unknown) => {
+      if (!isLoadError(e)) throw e;
+      this.tellLost(`pair style ${name}`);
+      return null;
+    });
   }
 
   /** Runs pair.compute(pc) on the threads; false (nothing done) when this style or call cannot use them. */
@@ -378,7 +428,7 @@ export class SharedPairThreads implements NeighborThreads {
     if (!this.slotOk[slot]) return false;
     Atomics.store(this.ctl, readyIndex(slot), 0);
     if (!GPL_THREADED_PAIRS.includes(pair.name) && !GPL_KERNEL_PAIRS.includes(pair.name)) {
-      for (const w of this.workers) w.postMessage({ type: 'pair', name: pair.name, fields, slot } satisfies PairThreadMessage);
+      this.tell({ type: 'pair', name: pair.name, fields, slot });
       return true;
     }
     // a GPL-ported style: its registry module is loaded here once (lazyStyles.ts), then the workers import it by URL;
@@ -386,15 +436,15 @@ export class SharedPairThreads implements NeighborThreads {
     // again, at once with the URL known.
     const known = this.gplUrls.get(pair.name);
     if (known !== undefined) {
-      for (const w of this.workers) w.postMessage({ type: 'pair', name: pair.name, fields, url: known, slot } satisfies PairThreadMessage);
+      this.tell({ type: 'pair', name: pair.name, fields, url: known, slot });
       return true;
     }
     const version = this.slotVersion[slot];
-    void loadGplThreadedPair(pair.name).then((g) => {
+    void this.loadGpl(pair.name).then((g) => {
       if (!g) return;
       this.gplUrls.set(pair.name, g.url);
       if (this.slotRef[slot] !== pair || this.slotVersion[slot] !== version) return;
-      for (const w of this.workers) w.postMessage({ type: 'pair', name: pair.name, fields, url: g.url, slot } satisfies PairThreadMessage);
+      this.tell({ type: 'pair', name: pair.name, fields, url: g.url, slot });
     });
     return false;
   }
@@ -771,7 +821,7 @@ export class SharedPairThreads implements NeighborThreads {
     const msg: PairThreadMessage = {
       type: 'kbuffers', slot, f64: nk.f64.map((a) => a.buffer as SharedArrayBuffer), i32: nk.i32.map((a) => a.buffer as SharedArrayBuffer),
     };
-    for (const w of this.workers) w.postMessage(msg);
+    this.tell(msg);
     return nk;
   }
 
@@ -819,14 +869,17 @@ export class SharedPairThreads implements NeighborThreads {
 
   /** Runs style.compute(bc) on the threads; false (nothing done) when it cannot use them (the module still loads). */
   bonded(style: Bonded, bc: BondedCompute): boolean {
-    if (this.bt === undefined && this.workers.length > 0) {
+    if (this.bt === undefined && this.threadsUp()) {
       this.bt = null;
-      void import('./bondedThreads').then((m) => { if (this.workers.length > 0) this.bt = new m.BondedThreads(this.workers, this); });
+      void import('./bondedThreads').then((m) => { if (this.workers.length > 0) this.bt = new m.BondedThreads(this.workers, this); })
+        .catch((e: unknown) => { if (isLoadError(e)) this.tellLost('the bonded terms'); });
     }
     return this.bt?.run(style, bc) ?? false;
   }
 
   dispose(): void {
+    for (const t of this.restarts) clearTimeout(t);
+    this.restarts.clear();
     for (const w of this.workers) w.terminate();
     this.workers = [];
     this.bt = null;

@@ -3,6 +3,7 @@ import { pairArrays, type PairArrays } from '../pairs';
 import { CpuForceBackend } from './forces';
 import { cellGrid, sortIntoCells, type CellSort } from './cells';
 import { computeCellRange, type RangeResult, type RangeTask } from './rangeKernel';
+import { RETRY_AFTER } from '../loadFailure';
 
 /*
  * Multi-threaded fp64 CPU forces: the engine worker sorts the atoms into
@@ -21,6 +22,7 @@ import { computeCellRange, type RangeResult, type RangeTask } from './rangeKerne
 export interface ForceWorkerLike {
   postMessage(msg: unknown, transfer?: Transferable[]): void;
   onmessage: ((ev: MessageEvent) => void) | null;
+  onerror?: ((ev: ErrorEvent) => void) | null;
   terminate(): void;
 }
 
@@ -80,19 +82,43 @@ export class ParallelCpuForceBackend implements ForceBackend {
   private sortBuf: CellSort | undefined;
   private cache: { key: string; arrays: PairArrays } | null = null;
   private nextId = 1;
-  private pending = new Map<number, (r: RangeResult) => void>();
+  private pending = new Map<number, (r: RangeResult | null) => void>();
+  /** Hears that the workers did not start (their file did not load): every call then runs on the engine thread. */
+  onLost: ((what: string | null) => void) | null = null;
+  private restart: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly threads: number, spawn: () => ForceWorkerLike = spawnForceWorker) {
     this.label = `CPU · fp64 · ${threads} thread${threads === 1 ? '' : 's'}`;
-    for (let k = 0; k < threads - 1; k++) {
+    this.start(spawn, 0);
+  }
+
+  private start(spawn: () => ForceWorkerLike, tries: number): void {
+    for (let k = 0; k < this.threads - 1; k++) {
       const w = spawn();
       w.onmessage = (ev: MessageEvent<RangeResult & { id: number }>) => {
         const done = this.pending.get(ev.data.id);
         this.pending.delete(ev.data.id);
         done?.(ev.data);
       };
+      // a worker that did not load (or crashed) answers nothing: the ranges in flight are computed here, and new workers
+      // are tried twice
+      w.onerror = () => {
+        if (!this.workers.includes(w)) return;
+        this.stop(null);
+        if (tries >= RETRY_AFTER.length) this.onLost?.(null);
+        else this.restart = setTimeout(() => { this.restart = null; this.start(spawn, tries + 1); }, RETRY_AFTER[tries]);
+      };
       this.workers.push(w);
     }
+  }
+
+  /** Ends the workers; every range in flight gets `answer`. */
+  private stop(answer: RangeResult | null): void {
+    for (const w of this.workers) w.terminate();
+    this.workers = [];
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const done of waiting) done(answer);
   }
 
   private arraysFor(table: PairTable): PairArrays {
@@ -108,7 +134,7 @@ export class ParallelCpuForceBackend implements ForceBackend {
       return { pe: 0, virial: 0 };
     }
     const grid = cellGrid(state, pa.maxCutoff);
-    if (!grid || this.threads <= 1) return this.serial.compute(state, table);
+    if (!grid || this.threads <= 1 || this.workers.length === 0) return this.serial.compute(state, table);
     const cs = (this.sortBuf = sortIntoCells(state, grid, this.sortBuf));
     const n = state.n;
     const xs = cs.xs.subarray(0, 3 * n);
@@ -124,7 +150,7 @@ export class ParallelCpuForceBackend implements ForceBackend {
     bounds.push(cs.ncell);
     const coef = { stride: pa.stride, cutsq: pa.cutsq, e12: pa.e12, e6: pa.e6, f12: pa.f12, f6: pa.f6, eshift: pa.eshift };
     const two = state.dimension === 2;
-    const jobs: Promise<{ r: RangeResult; toGlobal: (l: number) => number }>[] = [];
+    const jobs: Promise<{ r: RangeResult | null; toGlobal: (l: number) => number }>[] = [];
     // ranges 1.. go to the workers, each with only the slab of atoms it needs
     for (let k = 1; k + 1 < bounds.length; k++) {
       if (bounds[k] === bounds[k + 1]) continue;
@@ -136,7 +162,11 @@ export class ParallelCpuForceBackend implements ForceBackend {
     }
     // the engine thread computes range 0 on the full arrays meanwhile
     const own = computeCellRange({ xs, ts, start, nc: cs.nc, L: cs.L, two, cell0: bounds[0], cell1: bounds[1], coef });
-    const results = [{ r: own, toGlobal: (l: number) => l }, ...(await Promise.all(jobs))];
+    const results = [{ r: own, toGlobal: (l: number) => l }];
+    for (const { r, toGlobal } of await Promise.all(jobs)) {
+      if (!r) return this.serial.compute(state, table);
+      results.push({ r, toGlobal });
+    }
     const f = state.f;
     const sorted = cs.sorted;
     let pe = 0;
@@ -163,11 +193,8 @@ export class ParallelCpuForceBackend implements ForceBackend {
   }
 
   dispose(): void {
-    for (const w of this.workers) w.terminate();
-    this.workers = [];
-    for (const [, done] of this.pending) {
-      done({ slot0: 0, f: new Float64Array(0), ghostSlots: new Int32Array(0), ghostF: new Float64Array(0), pe: Number.NaN, virial: Number.NaN });
-    }
-    this.pending.clear();
+    if (this.restart !== null) clearTimeout(this.restart);
+    this.restart = null;
+    this.stop({ slot0: 0, f: new Float64Array(0), ghostSlots: new Int32Array(0), ghostF: new Float64Array(0), pe: Number.NaN, virial: Number.NaN });
   }
 }

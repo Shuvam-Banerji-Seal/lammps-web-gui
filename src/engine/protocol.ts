@@ -42,11 +42,24 @@ export type FromEngine =
     /** Partitions (replicas) of the session, as lammps -partition N. */
     partitions?: number;
     note?: string;
+    /** The WebGPU file did not load and the session runs on the CPU: 'start' for a new session, 'command' for one that switched (see 'finished'). */
+    notLoaded?: 'start' | 'command';
     /** Commands the engine accepts (for the notebook's help panel). */
     commands: string[];
     /** Styles per style command (pair_style, fix, compute, ...), for the help panel. */
     styles: Record<string, string[]>;
   }
   | { type: 'event'; id: number; event: EngineEvent }
+  /** A file of the CPU threads did not load: the session goes on with what is told here (its label, threads and why). */
+  | { type: 'threads'; backend: string; threads: number; auto?: AutoPlan; note: string }
   | { type: 'file'; id: number; name: string; text: string; append: boolean; at?: number }
-  | { type: 'finished'; id: number; ok: boolean; cancelled: boolean };
+  | {
+    type: 'finished'; id: number; ok: boolean; cancelled: boolean;
+    /** Why the cell failed, when no 'error' event has said so (it failed outside a command). */
+    reason?: string;
+    /**
+     * A file of the engine did not load, and this worker cannot load it any more (loadFailure.ts). 'start': before the
+     * first command ran, so the cell can run again in a new worker; 'command': in the middle of the cell.
+     */
+    notLoaded?: 'start' | 'command';
+  };

@@ -110,6 +110,8 @@ export class System {
   frameMassSent: Float64Array | null = null;
   /** The bond pairs (atom IDs) the last frame sent (emitFrame); null: the next frame sends them. */
   frameBondsSent: Int32Array | null = null;
+  /** What the last frame showed (atomsShown in commands/run.ts); null: no frame yet. */
+  frameShown: number | null = null;
   // ---- settings that precede the box
   units: UnitSystem = UNIT_SYSTEMS.lj;
   dimension: 2 | 3 = 3;

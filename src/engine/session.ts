@@ -3,6 +3,7 @@ import type { ForceField } from './force/forcefield';
 import type { Neighbor } from './neighbor';
 import { System, type SessionIO } from './system';
 import { RUN_API } from './commands/runApi';
+import { emitStill } from './commands/run';
 import { StyleError } from './force/types';
 import { removedStyleError, renamedCommand } from './deprecated';
 import { checkQuotes, mapUnquoted, splitCommands, substituteVariables, tokenize, formatNumber, type RawCommand } from './script';
@@ -243,6 +244,9 @@ export class Session {
     } catch (e) {
       if (e instanceof QuitSignal) { this.io.emit({ kind: 'log', text: 'Total wall time: quit' }); return; }
       throw e;
+    } finally {
+      // a session with a 3D view shows what the text left behind, also when it stopped at an error
+      if (this.frameEvery > 0) emitStill(this.sys);
     }
   }
 

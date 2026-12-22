@@ -1,0 +1,178 @@
+colvarsTrajFrequency 5
+colvarsRestartFrequency 20
+
+colvar {
+  name dself
+  width 0.1
+  distance {
+    group1 {
+      atomNumbers 1 2 3 4 5 6 7 8
+      centerToReference on
+      rotateToReference on
+      refPositions (0.999268, -1.037236, 0.502100) (1.522791, 0.069592, 0.472362) (1.918718, -0.767791, 1.136350) (0.995094, -0.233720, 1.450914) (2.524189, -0.505443, 0.124268) (3.118246, 0.575102, 0.095058) (3.477859, -0.185915, 0.793119) (2.523318, 0.332880, 1.150626)
+    }
+    group2 { atomNumbers 30 }
+  }
+}
+
+colvar {
+  name dz
+  width 0.1
+  distanceZ {
+    main {
+      atomNumbers 20 21 22 23 24
+      centerToReference on
+      rotateToReference on
+      fittingGroup { atomNumbers 101 102 103 104 105 106 107 }
+      refPositions (1.783255, 3.850876, 0.710140) (2.409602, 4.911192, 0.462035) (2.747046, 4.074794, 1.252159) (1.694968, 4.712873, 1.514034) (3.386079, 4.230615, 0.316515) (3.976020, 5.265092, 0.125783) (4.390852, 4.381939, 0.981843)
+    }
+    ref { dummyAtom (0.1, 0.2, 0.3) }
+    axis (1.0, 2.0, -0.5)
+  }
+}
+
+colvar {
+  name rg
+  width 0.1
+  gyration {
+    atoms {
+      atomNumbers 69 70 71 72 73 74
+      centerToReference on
+      fittingGroup { atomNumbers 150 151 152 153 }
+      refPositions (0.3, -0.2, 0.1)
+    }
+  }
+}
+
+colvar {
+  name rnorot
+  width 0.1
+  rmsd {
+    atoms {
+      atomNumbers 20 21 22 23 24
+      centerToReference on
+      rotateToReference off
+      refPositions (0.008061, 2.464639, 0.783724) (1.621346, 1.727496, 0.022829) (2.520936, 2.570442, -0.037529) (2.516375, 1.728839, 0.898228) (1.691459, 2.546473, 0.792347)
+    }
+    refPositions (-0.200747, 2.557636, 0.886821) (1.631516, 1.781659, -0.059805) (2.350660, 2.792062, -0.052141) (2.450755, 1.909287, 0.802586) (1.461372, 2.625282, 0.802141)
+  }
+}
+
+colvar {
+  name rfit
+  width 0.1
+  rmsd {
+    atoms {
+      atomNumbers 200 201 202 203 204 205
+      centerToReference on
+      rotateToReference on
+      fittingGroup { atomNumbers 150 151 152 153 }
+      refPositions (1.819200, 1.898629, 4.632749) (2.232097, 0.859055, 5.079360) (1.111242, 1.173998, 5.422346) (2.856627, 1.473319, 4.409984)
+    }
+    refPositions (1.880816, -0.902716, 6.220093) (3.739630, -0.522598, 5.314019) (4.132059, 0.427112, 5.739554) (4.518687, -0.556313, 6.154641) (3.491171, -0.221223, 6.431812) (5.227585, 0.069199, 5.393963)
+  }
+}
+
+colvar {
+  name ang
+  width 0.1
+  angle {
+    group1 {
+      atomNumbers 5 6
+      rotateToReference on
+      fittingGroup { atomNumbers 1 2 3 4 5 6 7 8 }
+      refPositions (0.033762, -0.049932, -0.022022) (0.834745, 0.879987, 0.052534) (0.948799, -0.133084, 0.728626) (0.063247, 0.705375, 0.943824) (1.656001, -0.024022, -0.056392) (2.476164, 0.885820, 0.029541) (2.591203, -0.135285, 0.672222) (1.691809, 0.709659, 0.847949)
+    }
+    group2 { atomNumbers 9 10 }
+    group3 { atomNumbers 13 14 }
+  }
+}
+
+colvar {
+  name cn
+  width 0.1
+  coordNum {
+    group1 {
+      atomNumbers 69 70 71 72 73 74
+      centerToOrigin on
+      rotateReference on
+      refPositions (2.110449, -0.507529, 0.930653) (3.012845, 0.412999, 0.930425) (3.165105, -0.737676, 1.355381) (2.521835, -0.000258, 1.937279) (3.672245, -0.423437, 0.344569) (4.559371, 0.531906, 0.310804)
+    }
+    group2 { atomNumbers 1 2 3 120 }
+    cutoff 1.6
+  }
+}
+
+colvar {
+  name dih
+  width 0.1
+  dihedral {
+    group1 {
+      atomNumbers 40
+      centerToReference on
+      rotateToReference on
+      enableFitGradients off
+      fittingGroup { atomNumbers 1 2 3 4 5 6 7 8 }
+      refPositions (1.453829, 0.440397, 0.158807) (2.329602, 1.233258, 0.461235) (2.280932, 0.183328, 0.978959) (1.509633, 0.901938, 1.277915) (3.123385, 0.382931, 0.259411) (4.050108, 1.230289, 0.446567) (4.059278, 0.107434, 1.001188) (3.239281, 1.009104, 1.248121)
+    }
+    group2 { atomNumbers 42 }
+    group3 { atomNumbers 45 }
+    group4 { atomNumbers 49 }
+  }
+}
+
+harmonic {
+  colvars dself
+  centers 3.5
+  forceConstant 3.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars dz
+  centers 2.6
+  forceConstant 4.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars rg
+  centers 2.0
+  forceConstant 1.5
+  outputEnergy on
+}
+
+harmonic {
+  colvars rnorot
+  centers 0.0
+  forceConstant 12.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars rfit
+  centers 0.1
+  forceConstant 9.0
+  outputEnergy on
+}
+
+harmonic {
+  colvars ang
+  centers 150.0
+  forceConstant 0.002
+  outputEnergy on
+}
+
+harmonic {
+  colvars cn
+  centers 10.0
+  forceConstant 0.4
+  outputEnergy on
+}
+
+harmonic {
+  colvars dih
+  centers -80.0
+  forceConstant 0.001
+  outputEnergy on
+}

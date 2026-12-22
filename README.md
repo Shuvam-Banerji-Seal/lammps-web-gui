@@ -10,7 +10,7 @@
 [![Watch the film on YouTube](https://img.shields.io/badge/▶_Watch_the_film-YouTube-red?style=for-the-badge&logo=youtube)](https://youtu.be/bqGnbRRuwa8)
 [![CI](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/ci.yml/badge.svg)](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/ci.yml)
 [![Deploy](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/deploy.yml/badge.svg)](https://github.com/Shuvam-Banerji-Seal/lammps-web-gui/actions/workflows/deploy.yml)
-[![Native parity cases](https://img.shields.io/badge/native_LAMMPS_parity_cases-2750-brightgreen)](#-checked-against-native-lammps)
+[![Native parity cases](https://img.shields.io/badge/native_LAMMPS_parity_cases-2753-brightgreen)](#-checked-against-native-lammps)
 [![LAMMPS examples](https://img.shields.io/badge/LAMMPS_examples_that_run-714_of_868-brightgreen)](#-checked-against-native-lammps)
 [![License: Educational / Non-Commercial](https://img.shields.io/badge/License-Educational%20%2F%20Non--Commercial-blue.svg)](LICENSE)
 [![Commercial licence](https://img.shields.io/badge/Commercial_use-licence_required-orange.svg)](COMMERCIAL.md)
@@ -29,7 +29,7 @@ LAMMPS Web GUI is a browser-based workbench for [LAMMPS](https://www.lammps.org/
 
 ### 🧪 Checked against native LAMMPS
 
-The notebook's engine is written in TypeScript for the browser. Its results are compared with native LAMMPS (the same source commit, b332f28) on **2750 parity cases**: thermo output and per-atom positions, velocities and forces are compared at 1e-8 relative or tighter in most cases (each case states its tolerance and why when it is looser). Of the **868 input scripts in the LAMMPS `examples/` tree** (the copy in [`third_party/lammps/examples`](third_party/lammps/EXAMPLES.md)), **714 run** in the browser (runs shortened to five steps; the rest need native libraries, Python, MPI partitions or features not ported yet, and stop with an error that names them). The **Native Tests** module runs the same kind of comparison against the LAMMPS builds on your own computer. Styles ported from the LAMMPS C++ source live in a separate GPL-2.0 module, [`src/engine-gpl`](src/engine-gpl/README.md).
+The notebook's engine is written in TypeScript for the browser. Its results are compared with native LAMMPS (the same source commit, b332f28) on **2753 parity cases**: thermo output and per-atom positions, velocities and forces are compared at 1e-8 relative or tighter in most cases (each case states its tolerance and why when it is looser). Of the **868 input scripts in the LAMMPS `examples/` tree** (the copy in [`third_party/lammps/examples`](third_party/lammps/EXAMPLES.md)), **714 run** in the browser (runs shortened to five steps; the rest need native libraries, Python, MPI partitions or features not ported yet, and stop with an error that names them). The **Native Tests** module runs the same kind of comparison against the LAMMPS builds on your own computer. Styles ported from the LAMMPS C++ source live in a separate GPL-2.0 module, [`src/engine-gpl`](src/engine-gpl/README.md).
 
 ---
 
@@ -385,7 +385,7 @@ it. To get the site indexed or re-indexed:
 ## 🗺️ Development status and roadmap
 
 **Where the engine stands.** The notebook runs LAMMPS input written for the native code: 714 of the 868 example
-scripts in the LAMMPS `examples/` tree run (shortened to five steps), and 2750 parity cases compare the engine with
+scripts in the LAMMPS `examples/` tree run (shortened to five steps), and 2753 parity cases compare the engine with
 native LAMMPS built from the same source commit (b332f28). The remaining examples stop with an error that names the
 missing command or style, or need Python, MPI partitions or input files that are not in the folder. Forces run on
 WebGPU for the styles listed under Features, and on shared-memory CPU threads for the pair term of the common styles,
@@ -414,8 +414,9 @@ fixed, among others:
    (optimal fit, `atomPermutation`), `orientation` (quaternion), `orientationAngle`, `orientationProj`, `tilt`,
    `spinAngle` and Euler angle components; `harmonic` and `harmonicWalls` restraints; metadynamics (grids, well-tempered, `expandBoundaries`, the
    PMF and hills trajectory files, a state read back to continue a run); the trajectory and state files;
-   `fix_modify ... config` and `configfile`. It runs the `examples/PACKAGES/colvars` inputs. Next are user-defined fits with fit
-   gradients, multiple-walker metadynamics and ABF.
+   `fix_modify ... config` and `configfile`. It runs the `examples/PACKAGES/colvars` inputs. Atom groups can be fitted to
+   reference positions (`centerToReference`, `rotateToReference`, `centerToOrigin`, `fittingGroup`), with the fit
+   gradients, and can come from an `indexFile`; reference positions can come from an XYZ file (`refPositionsFile`). Next are multiple-walker metadynamics and ABF.
 2. More of `pair granular` on the GPU: rolling and twisting resistance (native reorients their history at neighbor
    rebuilds, which the GPU kernel's fixed contact frame cannot follow yet), jkr and mdr. ReaxFF on the GPU.
 3. Speed: some examples still run up to about 5x slower than single-thread native LAMMPS (the pair/tally computes, some pair

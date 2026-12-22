@@ -16,7 +16,7 @@ everything runs client-side.
 ## Commands
 
 ```bash
-npm test             # vitest run — the whole suite (about 26,000 tests, around fifteen minutes on one machine; 2750 are native-LAMMPS oracle cases in 8 shard files)
+npm test             # vitest run — the whole suite (about 26,000 tests, around fifteen minutes on one machine; 2753 are native-LAMMPS oracle cases in 8 shard files)
 npx vitest run tests/<file>.test.ts   # one file
 npm run typecheck    # tsc --noEmit — must be clean
 npm run build        # tsc && vite build && node mcp/build.mjs (the MCP server, /mcp/ page, llms.txt, the static pages, 404.html and sitemap.xml into dist/)
@@ -44,7 +44,9 @@ in `tests/parityMatrices.ts` takes one line per style from the oracle cases, cha
 listed for it), and `tests/engineParity.<matrix>.test.ts` checks that the engine gives the same first ERROR line, or
 none. A row is skipped, with the reason in the fixture, when native crashes, fails an allocation, has undefined
 behaviour (listed per style in the matrix) or needs a package no native build has. A new matrix is a `MATRICES` entry,
-its fixture and a one-line suite file; keep these checks in the repo, not in scratch files.
+its fixture and a one-line suite file; keep these checks in the repo, not in scratch files. The keywords of the Colvars
+components have a table of their own (`tests/colvarsKeywordRows.ts`, `scripts/parity/run-colvars-keywords.mjs`,
+`tests/engineColvarsKeywords.test.ts`): run the script again after adding a component.
 
 LAMMPS is open source: read its C++ (github.com/lammps/lammps at `b332f28`) to find the exact behaviour before
 implementing, in core fixes as well as ports. Native runs are the check, not the way to discover a rule. Where the

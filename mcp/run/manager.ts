@@ -4,7 +4,7 @@
  */
 import { closeSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { DeviceProfile } from '../../src/engine/device';
 import { applyFileWrite } from '../../src/engine/fileWrite';
 import type { FromEngine } from '../../src/engine/protocol';
@@ -23,6 +23,19 @@ const engineText = (name: string, bytes: Uint8Array): string => {
   const latin1 = () => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
   if (name.toLowerCase().endsWith('.gz')) return latin1();
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return latin1(); }
+};
+
+/**
+ * The name in output_dir for a file of the script, whose name may have directories: its last part, so nothing lands outside
+ * output_dir; with the directories (a_out.dump) when an earlier file of the run has that name already.
+ */
+export const savedName = (name: string, used: Set<string>): string => {
+  const parts = name.replace(/\\/g, '/').split('/').filter((p) => p && p !== '.' && p !== '..');
+  let out = parts[parts.length - 1] ?? 'file';
+  if (used.has(out) && parts.length > 1) out = parts.join('_');
+  while (used.has(out)) out = `_${out}`;
+  used.add(out);
+  return out;
 };
 
 class Run {
@@ -80,9 +93,9 @@ class Run {
     if (!dir || this.files.size === 0) return;
     try {
       mkdirSync(dir, { recursive: true });
+      const used = new Set<string>();
       for (const [name, text] of this.files) {
-        // a name in the script may have directories; only its last part is used here, so nothing lands outside output_dir
-        const file = join(dir, basename(name.replace(/\\/g, '/')) || 'file');
+        const file = join(dir, savedName(name, used));
         try {
           const fd = openSync(file, this.request.overwrite ? 'w' : 'wx');
           try { writeSync(fd, fileBytes(text, name)); } finally { closeSync(fd); }

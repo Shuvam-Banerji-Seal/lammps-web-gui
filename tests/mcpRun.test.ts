@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Knowledge } from '../mcp/knowledge';
 import { removeStaleProfiles } from '../mcp/run/browserEngine';
-import { RunManager } from '../mcp/run/manager';
+import { RunManager, savedName } from '../mcp/run/manager';
 import { engineWorker } from '../mcp/run/nodeEngine';
 import { engineModules, runPageHtml } from '../mcp/run/page';
 import type { MachineReport, Runner, RunRequest, RunSnapshot } from '../mcp/runner';
@@ -195,6 +195,12 @@ describe('the runner on this machine', () => {
     expect(readFileSync(join(out, 'a.dump'), 'utf8')).toBe('one\ntwo å\n');
     expect([...readFileSync(join(out, 't.dcd'))]).toEqual([0, 255, 1]);
     expect(existsSync(join(dir, 'up'))).toBe(false);
+  });
+
+  it('gives files of the same name in several directories names of their own', () => {
+    const used = new Set<string>();
+    expect(['a/out.dump', 'b/out.dump', 'b_out.dump', '../b/out.dump', '..', 'c\\out.dump', '/'].map((n) => savedName(n, used)))
+      .toEqual(['out.dump', 'b_out.dump', '_b_out.dump', '__b_out.dump', 'file', 'c_out.dump', '_file']);
   });
 
   it('leaves files alone that are in output_dir already, unless overwrite is set', async () => {

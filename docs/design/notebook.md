@@ -784,7 +784,7 @@ four threads agreed to about 1e-14 relative (rhodo up to 2.5e-12).
    Auto's thread count and the core probe (`tests/engineDeviceAuto.test.ts`).
 7. **Native Tests module** (`native-bench/`, `src/nativeBench/`,
    `src/components/workbench/NativeTests.tsx`): the app's Native Tests tab runs
-   a suite of inputs (`native-bench/cases/`, 70 cases in 11 categories) on the
+   a suite of inputs (`native-bench/cases/`, 660 cases in 13 categories) on the
    browser engine and on the user's own LAMMPS builds through a local
    companion runner (`native-bench/runner/lammps-bench.mjs`), and compares
    thermo, per-atom state, dump frames and written files (setup and security

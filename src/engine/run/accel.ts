@@ -8,7 +8,7 @@ import { exclusionGroupBits, gpuExclusions, MAX_GPU_EXCLUSION_RULES, type GpuExc
 import { boxWidths } from '../gpu/cellSort';
 import { GPU_ATOM_KERNEL_STYLES, type GpuAtomKernel } from '../gpu/atomKernel';
 import { gplHook } from '../gplHooks';
-import type { SpecialList } from '../atoms';
+import { buildAtomMap, type SpecialList } from '../atoms';
 import type { LevelSelect } from '../force/forcefield';
 import { COMM, MODIFY, OUTPUT, PAIR } from '../timer';
 import type { System } from '../system';
@@ -61,6 +61,8 @@ export interface Accel {
   /** Whole NVE steps on the GPU (resident.ts) with readback only on output steps. */
   resident: boolean;
   enforce2d: boolean;
+  /** Set once atoms of a 2d system have left the plane (forces()). */
+  offPlane?: boolean;
 }
 
 const PRESSURE_TENSOR = new Set(['pxx', 'pyy', 'pzz', 'pxy', 'pxz', 'pyz']);
@@ -77,6 +79,52 @@ const NEIGHBOR_TIME_FIXES = /^(deform|deposit|pour|evaporate|append\/atoms|press
 
 /** The fix styles that change the box during a run (barostats, fix deform). */
 const BOX_CHANGING = /^(npt|nph|press\/|deform|rigid\/np[th]|nphug|msst|qbmsst|bocs)/;
+
+/**
+ * Whether an atom of a 2d system has left the z = 0 plane (fix deposit puts atoms there, and thermostats with random z
+ * velocities move them). The kernels take a 2d system as flat, while native LAMMPS keeps the z differences of the pairs.
+ */
+const offPlane = (s: SimState): boolean => {
+  if (s.dimension !== 2) return false;
+  for (let i = 0; i < s.n; i++) if (s.x[3 * i + 2] !== 0) return true;
+  return false;
+};
+
+/** Whether plain NVE steps would take an atom of a 2d system off the plane (a z velocity that no fix enforce2d zeroes). */
+const leavesPlane = (s: SimState): boolean => {
+  if (s.dimension !== 2) return false;
+  for (let i = 0; i < s.n; i++) if (s.v[3 * i + 2] !== 0) return true;
+  return false;
+};
+
+/**
+ * Whether every bonded partner lies within the ghost cutoff of its term's first atoms (minimum image). The CPU path takes
+ * the partner's nearest copy among the stored atom and its ghosts, as native LAMMPS does, and so another copy than the
+ * nearest one when that lies outside the ghost cutoff (bonded_util.ts delta); the terms beside the GPU take the nearest.
+ */
+const bondedWithinGhosts = (sys: System, pairCut: ArrayLike<number>): boolean => {
+  // Neighbor.init's ghost cutoff (this runs before it): the largest pair cutoff plus the skin, or comm_modify cutoff
+  let cut = 0;
+  for (let k = 0; k < pairCut.length; k++) cut = Math.max(cut, pairCut[k]);
+  const reach = Math.max(cut > 0 ? cut + sys.nb.skin : 0, sys.nb.commCutoff);
+  const s = sys.state, cut2 = reach * reach, map = buildAtomMap(s);
+  const d = [0, 0, 0];
+  for (const list of [s.topo.bonds, s.topo.angles, s.topo.dihedrals, s.topo.impropers]) {
+    const w = list.width;
+    for (let k = 0; k < list.n; k++) {
+      // the owner of a term is its first atom (a bond) or its second one
+      const o = map[list.atoms[w * k + (w === 2 ? 0 : 1)]];
+      for (let c = 0; c < w; c++) {
+        const j = map[list.atoms[w * k + c]];
+        if (o === undefined || j === undefined || o < 0 || j < 0 || j === o) continue;
+        for (let q = 0; q < 3; q++) d[q] = s.x[3 * j + q] - s.x[3 * o + q];
+        sys.geom.minimumImage(d);
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >= cut2) return false;
+      }
+    }
+  }
+  return true;
+};
 
 /** Whether the chosen backend can run this system, and how. */
 export const accelerator = (sys: System, backend: ForceBackend): { accel: Accel | null; reason: string | null } => {
@@ -115,6 +163,7 @@ export const accelerator = (sys: System, backend: ForceBackend): { accel: Accel 
   const molecular = !!(sys.ff.bond || sys.ff.angle || sys.ff.dihedral || sys.ff.improper)
     || s.topo.bonds.n > 0 || s.topo.angles.n > 0 || s.topo.dihedrals.n > 0 || s.topo.impropers.n > 0;
   if (molecular && backend.kind !== 'webgpu') return why('bonded terms or molecular topology');
+  if (molecular && !bondedWithinGhosts(sys, p.cut)) return why('bonded terms longer than the ghost cutoff');
   // a triclinic box: the GPU kernels bin the fractional coordinates and take the triclinic minimum image
   // (gpu/cellSort.ts); the lj/cut threads of cpu/parallel.ts take an orthogonal box
   if (s.box.triclinic && backend.kind !== 'webgpu') return why('a triclinic box');
@@ -142,6 +191,14 @@ export const accelerator = (sys: System, backend: ForceBackend): { accel: Accel 
   }
   if (!sys.fixes.some((f) => f.timeIntegrate)) return why('no time-integration fix');
   if (sys.computes.some((c) => c.needsEatom || c.needsVatom)) return why('per-atom energy or stress computes');
+  const part = sys.computes.find((c) => c.needsSubStyle);
+  if (part) return why(`compute ${part.style} of one sub-style of pair style ${p.name}`);
+  if (offPlane(s)) return why('atoms off the z = 0 plane of a 2d system');
+  // the pairs of comm_modify group: atoms outside the group have no ghosts there, so native leaves out their pairs through
+  // a periodic edge (Neighbor.borderBit); the kernels take every pair
+  if (sys.nb.borderBit !== 0) return why('comm_modify group');
+  // fix pafi reads the pair term's forces on the ghost atoms, which only the CPU pair term keeps
+  if (sys.fixes.some((f) => f.style === 'pafi')) return why('fix pafi (it reads the forces on the ghost atoms)');
   // the accelerated backends return a scalar virial only
   // the pressure tensor: the GPU kernels return the six virial components with the forces (not the whole-step kernel
   // of resident.ts, nor the lj/cut threads of cpu/parallel.ts, which give the scalar virial only); a barostat's own
@@ -221,7 +278,7 @@ export const accelerator = (sys: System, backend: ForceBackend): { accel: Accel 
     const enforce2d = sys.fixes.some((f) => f.style === 'enforce2d');
     // whole steps on the GPU (resident.ts) with only nve / enforce2d on all atoms, as for lj/cut
     const allBit = sys.groupBit('all');
-    const onlyNve = sys.fixes.every((f) => (f.style === 'nve' || f.style === 'enforce2d') && f.groupBit === allBit);
+    const onlyNve = sys.fixes.every((f) => (f.style === 'nve' || f.style === 'enforce2d') && f.groupBit === allBit) && (enforce2d || !leavesPlane(s));
     const gb = backend as ForceBackend & { canAdvanceSpec?(s: SimState, spec: GpuPairSpec): boolean };
     // the whole-step kernel takes one law for every type pair: not a hybrid's layers
     const resident = !molecular && !kspace && !needTensor && !ex && !sys.groups.dynamic.size && spec.law !== TABLE_LAW && spec.style !== HYBRID_STYLE && onlyNve && isResident(backend) && !!gb.canAdvanceSpec?.(s, spec);
@@ -238,7 +295,7 @@ export const accelerator = (sys: System, backend: ForceBackend): { accel: Accel 
   }
   const enforce2d = sys.fixes.some((f) => f.style === 'enforce2d');
   const allBit = sys.groupBit('all');
-  const onlyNve = sys.fixes.every((f) => (f.style === 'nve' || f.style === 'enforce2d') && f.groupBit === allBit);
+  const onlyNve = sys.fixes.every((f) => (f.style === 'nve' || f.style === 'enforce2d') && f.groupBit === allBit) && (enforce2d || !leavesPlane(s));
   // whole GPU steps cannot reassign a dynamic group between steps
   const resident = onlyNve && !needTensor && !sys.groups.dynamic.size && isResident(backend) && backend.canAdvance(s, t);
   return { accel: { backend, table: t, spec: null, bonded: false, kspace: false, eam: null, sw: null, tersoff: null, tip4p: null, atom: null, exclude: null, resident, enforce2d }, reason: null };
@@ -291,9 +348,13 @@ type SpecBackend = ForceBackend & { computeSpec(s: SimState, spec: GpuPairSpec, 
  * One force evaluation on the accelerated backend: the style kernel of computeSpec, or lj/cut with the table. With
  * bonded terms, they are computed first on the CPU (fp64; ForceField.compute clears the forces and the accumulator and
  * fills their energies and virials), then the GPU's pair forces are added to theirs.
+ *
+ * As native LAMMPS does (src/verlet.cpp Verlet::force_clear at b332f28), the torques of an atom style that has them start at
+ * zero with the forces, before the kernels that write torques and the fixes that add to them.
  */
 const evaluate = async (a: Accel, sys: System, step: boolean): Promise<ForceResult> => {
   const s = sys.state;
+  s.torque?.fill(0, 0, 3 * s.n);
   if (a.sw) {
     const gb = a.backend as ForceBackend & { computeSW(s: SimState, spec: GpuSwSpec): Promise<ForceResult> };
     return gb.computeSW(s, a.sw);
@@ -375,20 +436,33 @@ const withTypeExclusions = (spec: GpuPairSpec, ex: GpuExclusions): GpuPairSpec =
   return { ...spec, coef, key: `${spec.key}|ex${ex.key}` };
 };
 
+/** The forces of the current positions, by the backend; by the CPU's own terms on a step it cannot take (offPlane). */
+const forces = async (a: Accel, sys: System, step: boolean): Promise<void> => {
+  if (!offPlane(sys.state)) { store(sys, await evaluate(a, sys, step), a.bonded || a.kspace); return; }
+  if (!a.offPlane) sys.log('Atoms left the z = 0 plane of this 2d system: the CPU engine computes the forces of such steps');
+  a.offPlane = true;
+  sys.computeForcesInRun({ step });
+  // as store() does: the output of the step must not evaluate them again, without what the fixes add
+  sys.forcesCurrent();
+};
+
 /** The run loop on an accelerated backend. Returns steps taken. */
 export const runAccelerated = async (sys: System, n: number, a: Accel, hooks: AccelHooks): Promise<number> => {
   const s = sys.state;
   const g = sys.geom;
   const nb = sys.nb;
   // the setup of verlet.ts setupRun: the periodic wrap, the box reset of a shrink-wrapped box, lost atoms, the sort;
-  // the backends bin the atoms themselves, so the build is recorded without the CPU lists (Neighbor.markBuilt)
+  // the backends bin the atoms themselves, so the build is recorded without the CPU lists (Neighbor.markBuilt); a compute
+  // or fix that reads them makes them
   sys.setupNeighbors(true, false);
   // setup forces through the backend (fix setup: enforce2d zeroes vz/fz)
   for (const f of sys.fixes) f.setupPreForce?.();
+  if (a.spec) sys.ff.primePair(s, nb, g);
   sys.bump();
-  store(sys, await evaluate(a, sys, false), a.bonded || a.kspace);
+  await forces(a, sys, false);
   // the dynamic groups at the setup, after its forces (as run/coupled.ts and native group.html)
   sys.assignDynamicGroups(true);
+  for (const f of sys.fixes) f.setupPreReverse?.();
   computeSetup(sys);
   for (const f of sys.fixes) f.setup();
   // labelmap check_labels: once, at the end of the setup (native Modify::setup)
@@ -421,6 +495,7 @@ export const runAccelerated = async (sys: System, n: number, a: Accel, hooks: Ac
         : await (a.backend as ResidentBackend).advance(s, a.table, m, { enforce2d: a.enforce2d });
       s.step += m;
       taken += m;
+      nb.invalidate(s, g);
       sys.bump();
       store(sys, r);
       // whole steps on the GPU: the force evaluation and the integration together
@@ -453,11 +528,13 @@ export const runAccelerated = async (sys: System, n: number, a: Accel, hooks: Ac
       for (const f of fPreNeigh) f.preNeighbor!();
       nb.markBuilt(s, g, s.step);
       sys.bump();
+    } else {
+      nb.moved(s, g);
     }
     timer.stamp(COMM);
     for (const f of fPreForce) f.preForce!();
     timer.stamp(MODIFY);
-    store(sys, await evaluate(a, sys, true), a.bonded || a.kspace);
+    await forces(a, sys, true);
     timer.stamp(PAIR);
     // group.html: "The point in the timestep at which atoms are assigned to a dynamic group is after interatomic forces
     // have been computed, but before any fixes which alter forces or otherwise update the system have been invoked."

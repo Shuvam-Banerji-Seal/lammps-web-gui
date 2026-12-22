@@ -132,6 +132,17 @@ b332f28): ...").
   If the shell has `DISPLAY` set without a reachable X server, SwiftShader's
   ANGLE backend fails (`xcb_connect() failed`) and both WebGL2 and WebGPU look
   unavailable: run the script as `env -u DISPLAY -u WAYLAND_DISPLAY node script.cjs`.
+- **A real GPU for WebGPU (Linux):** Chrome gives WebGPU the computer's GPU only when started with
+  `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --disable-vulkan-surface`
+  (`src/engine/gpuOptions.ts`; `scripts/chrome-gpu.sh` opens the app that way). It works headless too, also from
+  playwright-core (`executablePath: '/usr/bin/google-chrome'`, those four as `args`). `nvidia-smi pmon` lists the browser
+  while it computes; the plain `nvidia-smi` table does not. Native LAMMPS and the engine agree on a GPU run only to fp32,
+  and only with `neigh_modify ... check yes`: with `check no` native misses pairs that the GPU kernel counts.
+- **The GPU path without a GPU:** `ORACLE_GPU=1 npx vitest run tests/engineOracle` runs the oracle cases on the
+  accelerated run loop with an fp64 stand-in for the GPU (`tests/gpuStandIn.ts`; `ORACLE_GPU=resident` for whole GPU
+  steps); cases that stay on the CPU path are skipped. Not all of the others pass: the kernels have no Coulomb tables
+  (`pair_modify table 0` makes those cases agree), no stale lists (`check no`), and no stand-in for EAM, sw, tersoff,
+  TIP4P and the atom kernels. Run it before and after a change to `run/accel.ts` and compare.
 - **Serve the app** from the production build — `vite` dev crashes here with
   `ENOSPC` (inotify limit):
   `npm run build && ln -sfn . dist/lammps-web-gui && python3 -m http.server <port> --bind 127.0.0.1 --directory dist`,

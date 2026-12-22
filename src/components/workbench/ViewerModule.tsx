@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import MoleculeCanvas from '../../components/MoleculeCanvas';
-import { chooseUploadFormat, detectFileFormat } from '../../services/fileFormat';
+import { VIEWER_FILE_ACCEPT, chooseUploadFormat, detectFileFormat } from '../../services/fileFormat';
 import { parseInWorker } from '../../services/parserClient';
 import {
   MoleculeData, VisualizationConfig, VisualizationMode, FileFormat,
@@ -1025,7 +1025,7 @@ const ViewerModule: React.FC<{
                     ref={fileInputRef}
                     type="file"
                     className="hidden"
-                    accept=".data,.lmp,.lammps,.xyz,.pdb,.ent,.cif,.mmcif,.lammpstrj,.dump,.txt"
+                    accept={VIEWER_FILE_ACCEPT}
                     onChange={e => {
                       const f = e.target.files?.[0];
                       if (f) handleFileUpload(f);

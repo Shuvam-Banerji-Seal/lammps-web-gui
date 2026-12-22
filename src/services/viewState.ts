@@ -67,6 +67,7 @@ export const encodeViewState = (c: VisualizationConfig): string => {
     dc: c.depthCue === undefined ? undefined : Math.round(c.depthCue * 100),
     bc: c.bondColor?.replace('#', '').toLowerCase(),
     xc: c.boxColor?.replace('#', '').toLowerCase(),
+    u: c.upAxis === 'z' ? 'z' : undefined,
     tr: Object.entries(c.typeRadii ?? {})
       .map(([k, v]) => `${Number(k)}:${Math.round(v * 100)}`)
       .join(','),
@@ -131,6 +132,7 @@ export const decodeViewState = (token: string): Partial<VisualizationConfig> | n
     if (raw.bc === '') out.bondColor = '';
     else if (typeof raw.bc === 'string' && HEX6.test(raw.bc)) out.bondColor = `#${raw.bc}`;
     if (typeof raw.xc === 'string' && HEX6.test(raw.xc)) out.boxColor = `#${raw.xc}`;
+    if (raw.u === 'z' || raw.u === 'y') out.upAxis = raw.u;
     if (typeof raw.tr === 'string' && raw.tr.length > 0) {
       const radii: Record<number, number> = {};
       for (const entry of raw.tr.split(',').slice(0, 256)) {

@@ -9,6 +9,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   chooseUploadFormat,
   clampSidebarWidth,
+  editableText,
   nextTabIndex,
   stepSidebarWidth,
 } from '../src/components/workbench/ViewerModule';
@@ -128,5 +129,12 @@ describe('chooseUploadFormat (upload format detection)', () => {
   it('falls back to LAMMPS when nothing matches', () => {
     expect(chooseUploadFormat('mystery.bin', 'hello world\n')).toBe('lammps');
     expect(chooseUploadFormat('empty.txt', '')).toBe('lammps');
+  });
+});
+
+describe('editableText (what the paste box takes)', () => {
+  it('takes files one can edit, not a trajectory that would freeze the page', () => {
+    expect(editableText('x'.repeat(300_000))).toBe(true);
+    expect(editableText('x'.repeat(300_001))).toBe(false);
   });
 });

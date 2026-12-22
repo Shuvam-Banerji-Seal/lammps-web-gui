@@ -7,7 +7,7 @@ structure viewer that runs entirely in your browser. It has five modules:
 |---|---|---|
 | **Script Builder** | build LAMMPS input scripts as a flowchart, branch alternative ideas, import `in.*` files, check the script | `?module=builder` |
 | **Compiler Helper** | pick packages and accelerators, get a CMake build script for native LAMMPS | `?module=compiler` |
-| **Structure Viewer** | 3D viewer for structures and trajectories, with measurements and RDF/MSD analysis | `?module=viewer` |
+| **Structure Viewer** | 3D viewer for structures and trajectories, with an example gallery, measurements and RDF/MSD analysis | `?module=viewer` |
 | **MD Notebook** | run a documented subset of LAMMPS input in the browser, on CPU threads or WebGPU | `?module=notebook` |
 | **Native Tests** | compare the browser engine with your own LAMMPS builds through a small local runner | `?module=nativetest` |
 

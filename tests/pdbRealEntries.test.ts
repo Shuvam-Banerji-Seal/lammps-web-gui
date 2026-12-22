@@ -198,3 +198,49 @@ describe('left-justified atom names in ATOM records', () => {
     expect(elementSymbols(parsePDBFile(text))).toEqual(['C', 'O', 'Ca']);
   });
 });
+
+describe('bonds of the standard residues, which PDB files leave out', () => {
+  const read = (path: string) => parsePDBFile(readFileSync(join(repoRoot, path), 'utf8'));
+  /** Atom name and residue of each parsed atom (no alternate locations in these entries). */
+  const names = (path: string) => readFileSync(join(repoRoot, path), 'utf8').split('\n').filter((l) => /^(ATOM  |HETATM)/.test(l))
+    .map((l) => ({ name: l.slice(12, 16).trim(), res: `${l[21]}${Number(l.slice(22, 26))}`, kind: l.slice(17, 20).trim() }));
+
+  it('1MBN: the whole chain hangs together, and the heme iron holds its nitrogens', () => {
+    const d = read('tests/fixtures/pdb/1MBN.pdb'), n = names('tests/fixtures/pdb/1MBN.pdb');
+    expect(n).toHaveLength(d.atoms.length);
+    expect(d.bondsInferred).toBe(true);
+    const pair = (b: { atom1Id: number; atom2Id: number }) => [n[b.atom1Id - 1], n[b.atom2Id - 1]];
+    // 153 residues, 152 peptide bonds, each between neighbours
+    const peptide = d.bonds.map(pair).filter(([a, b]) => a.res !== b.res && [a.name, b.name].sort().join() === 'C,N');
+    expect(peptide).toHaveLength(152);
+    for (const [a, b] of peptide) expect(Math.abs(Number(a.res.slice(1)) - Number(b.res.slice(1)))).toBe(1);
+    const iron = d.bonds.map(pair).filter((p) => p.some((a) => a.name === 'FE')).flatMap((p) => p.filter((a) => a.name !== 'FE'));
+    expect(iron.filter((a) => a.kind === 'HEM' && a.name.startsWith('N')).length).toBe(4);
+    // no atom but water is loose
+    const bonded = new Set(d.bonds.flatMap((b) => [b.atom1Id, b.atom2Id]));
+    expect(n.filter((a, i) => a.kind !== 'HOH' && !bonded.has(i + 1))).toEqual([]);
+  });
+
+  it('1BNA: both strands are chains of phosphates and sugars, and the waters stay loose', () => {
+    const d = read('public/examples/1bna.pdb'), n = names('public/examples/1bna.pdb');
+    const links = d.bonds.map((b) => [n[b.atom1Id - 1], n[b.atom2Id - 1]]).filter(([a, b]) => a.res !== b.res);
+    // 12 nucleotides per strand: 11 bonds from O3' to the next phosphorus, on two strands
+    expect(links.map(([a, b]) => [a.name, b.name].sort().join())).toEqual(Array(22).fill("O3',P"));
+    const bonded = new Set(d.bonds.flatMap((b) => [b.atom1Id, b.atom2Id]));
+    expect(n.filter((a, i) => a.kind === 'HOH' && bonded.has(i + 1))).toHaveLength(0);
+  });
+
+  it('atoms with CONECT records get no bond that the records leave out', () => {
+    const file = (conect: string) => parsePDBFile([
+      atomLine({ record: 'HETATM', serial: 1, name: ' C1 ', x: 0, element: 'C' }), atomLine({ record: 'HETATM', serial: 2, name: ' C2 ', x: 1.5, element: 'C' }),
+      atomLine({ record: 'HETATM', serial: 3, name: ' C3 ', x: 1.5, y: 1.5, element: 'C' }), conect, 'END'].join('\n'));
+    expect(file('CONECT    1    2').bonds).toHaveLength(2); // C3 has no record: its bond comes from the distance
+    expect(file('CONECT    1    2\nCONECT    3    1').bonds.map((b) => [b.atom1Id, b.atom2Id])).toEqual([[1, 2], [3, 1]]);
+  });
+
+  it('is framed on the molecule, not on its crystal cell', () => {
+    const d = read('public/examples/1bna.pdb');
+    expect(d.frameByAtoms).toBe(true);
+    expect(d.center.x).toBeCloseTo((d.min.x + d.max.x) / 2, 6);
+  });
+});

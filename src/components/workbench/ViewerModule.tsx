@@ -8,6 +8,11 @@ import {
 } from '../../types';
 import { COLOR_BY_LABELS, COLOR_MAP_NAMES, colorMapGradient, isContinuous, scalarRange } from '../../services/colorMaps';
 import { DEFAULT_ATOM_COLOR, ELEMENT_DATA } from '../../constants';
+import ViewerExamples from './ViewerExamples';
+import {
+  DEFAULT_EXAMPLE, EXAMPLE_PARAM, exampleById, exampleColors, exampleFromSearch, motionWithoutExample, withExampleView, withoutExampleView,
+  type ExampleView, type Motion, type ViewerExample,
+} from './viewerExamples';
 import { applyTypeElements, defaultTypeColor, inheritTypeInfo, withTypeElement } from '../../services/elementTypes';
 import { emitCameraCommand } from '../../services/cameraBus';
 import { useKeyboardShortcuts, SHORTCUT_CATALOG } from '../../hooks/useKeyboardShortcuts';
@@ -83,19 +88,14 @@ const CAMERA_VIEWS: { preset: CameraPreset; label: string }[] = [
   { preset: 'bottom', label: 'Bottom' },
 ];
 
-const EXAMPLES: { file: string; format: FileFormat; label: string }[] = [
-  { file: 'c60.data', format: 'lammps', label: 'C60 · LAMMPS' },
-  { file: 'examples/benzene.pdb', format: 'pdb', label: 'Benzene · PDB' },
-  { file: 'examples/nacl.cif', format: 'cif', label: 'NaCl · CIF' },
-  { file: 'examples/quartz.cif', format: 'cif', label: 'α-quartz · CIF' },
-  { file: 'examples/urea.cif', format: 'cif', label: 'Urea crystal · CIF' },
-  { file: 'examples/ice_ih.cif', format: 'cif', label: 'Ice Ih · CIF' },
-  { file: 'examples/water.xyz', format: 'xyz', label: 'Water · XYZ' },
-  { file: 'examples/water-traj.xyz', format: 'xyz', label: 'Trajectory · XYZ' },
-  { file: 'examples/lj-melt.lammpstrj', format: 'lammpsdump', label: 'LJ melt · Dump' },
-  { file: 'examples/stress-12k.xyz', format: 'xyz', label: 'Stress 12k · XYZ' },
-  { file: 'examples/stress-60k.xyz', format: 'xyz', label: 'Stress 60k · XYZ' },
-];
+/**
+ * Whether a file's text goes into the "Paste data" box: a text area takes seconds to lay out several megabytes (4 s of a
+ * frozen page for a 5 MB dump, measured in Chrome 149), and nobody edits such a file by hand there.
+ */
+export const editableText = (text: string): boolean => text.length <= 300_000;
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const prefersLightScheme = (): boolean =>
   typeof window !== 'undefined' &&
@@ -159,6 +159,7 @@ const initialConfig = (): VisualizationConfig => ({
   depthCue: 0,
   bondColor: '',
   boxColor: '#5b8def',
+  upAxis: 'y',
 });
 
 /** The view settings saved in this browser (a share token: validated and clamped on reading), without type colours. */
@@ -193,6 +194,13 @@ const ViewerModule: React.FC<{
   onIncomingFileTaken?: () => void;
 }> = ({ embedded = false, theme: themeProp, onToggleTheme, incomingFile = null, onIncomingFileTaken }) => {
   const [inputText, setInputText] = useState<string>('');
+  /** The length of the loaded file when it is too long for the text box (editableText), else 0. */
+  const [longText, setLongText] = useState(0);
+  const showInputText = useCallback((text: string) => {
+    const fits = editableText(text);
+    setInputText(fits ? text : '');
+    setLongText(fits ? 0 : text.length);
+  }, []);
   const [moleculeData, setMoleculeData] = useState<MoleculeData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
@@ -227,7 +235,8 @@ const ViewerModule: React.FC<{
   const helpCloseRef = useRef<HTMLButtonElement | null>(null);
   const helpReturnFocusRef = useRef<HTMLElement | null>(null);
   /** Type ids the user manually recolored — survive re-parsing. */
-  const userEditedTypes = useRef<Set<number>>(new Set());
+  /** Colours the user picked, by type number: they stay for the next files (not for the examples, which bring their own). */
+  const userEditedTypes = useRef<Map<number, string>>(new Map());
   /** Elements the user picked for types the file names none for, by type label (applied to later files too). */
   const userElements = useRef<Map<string, string>>(new Map());
   /** The loaded file's own type table, before the user's elements: which types the file left unknown. */
@@ -242,6 +251,21 @@ const ViewerModule: React.FC<{
       ? { ...savedConfig(), ...(viewStateFromSearch(window.location.search) ?? {}) }
       : {}),
   }));
+
+  /** The view as it is now, for the loaders (which finish later). */
+  const vizConfigRef = useRef(vizConfig);
+  vizConfigRef.current = vizConfig;
+
+  // The example on screen (viewerExamples.ts), and what it changed in the view: undone when another file comes
+  const [example, setExample] = useState<string | null>(null);
+  const [loadingExample, setLoadingExample] = useState<string | null>(null);
+  const exampleView = useRef<ExampleView | null>(null);
+  /** The same for the rotation and the playback speed. */
+  const exampleMotion = useRef<{ applied: Motion; before: Motion } | null>(null);
+  /** The example the user asked for last: a slower download of an earlier one is dropped. */
+  const wantedExample = useRef<string | null>(null);
+  /** Set while an example's frames are to play as soon as they are on screen. */
+  const playOnLoad = useRef(false);
 
   // Measurement tool (P4)
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -259,6 +283,8 @@ const ViewerModule: React.FC<{
    */
   const analysis = useTrajectoryAnalysis(moleculeData, frameIdx);
   const [trajFps, setTrajFps] = useState(10);
+  const motionRef = useRef<Motion>({ rotate: autoRotate, fps: trajFps });
+  motionRef.current = { rotate: autoRotate, fps: trajFps };
 
   // Share-link feedback
   const [linkCopied, setLinkCopied] = useState(false);
@@ -287,7 +313,8 @@ const ViewerModule: React.FC<{
   useEffect(() => {
     setSelectedIds([]);
     setFrameIdx(0);
-    setTrajPlaying(false);
+    setTrajPlaying(playOnLoad.current);
+    playOnLoad.current = false;
   }, [moleculeData]);
 
   // Theme flips: keep the canvas default background coherent when the user
@@ -322,18 +349,19 @@ const ViewerModule: React.FC<{
       try {
         const url = new URL(window.location.href);
         url.searchParams.set('s', encodeViewState(vizConfig));
+        if (example && example !== DEFAULT_EXAMPLE) url.searchParams.set(EXAMPLE_PARAM, example); else url.searchParams.delete(EXAMPLE_PARAM);
         window.history.replaceState(null, '', url.toString());
       } catch {
         /* history unavailable (sandboxed iframe etc.) — non-fatal */
       }
       try {
-        localStorage.setItem(VIEW_STORAGE_KEY, encodeViewState({ ...vizConfig, customColors: {} }));
+        localStorage.setItem(VIEW_STORAGE_KEY, encodeViewState({ ...withoutExampleView(vizConfig, exampleView.current), customColors: {} }));
       } catch {
         /* storage unavailable (private mode etc.) — the settings just are not remembered */
       }
     }, 300);
     return () => window.clearTimeout(id);
-  }, [vizConfig]);
+  }, [vizConfig, example]);
 
   const toggleSelectAtom = useCallback((id: number) => {
     setSelectedIds(prev =>
@@ -376,24 +404,39 @@ const ViewerModule: React.FC<{
   const parseRequest = useRef(0);
 
   useEffect(() => {
+    // ?example=<id>, or the built-in C60
+    const first = exampleFromSearch(window.location.search) ?? exampleById(DEFAULT_EXAMPLE)!;
     const fetchInitialData = async () => {
       try {
-        const response = await fetch(`${import.meta.env.BASE_URL}c60.data`);
+        const response = await fetch(`${import.meta.env.BASE_URL}${first.file}`);
         if (!response.ok) throw new Error(String(response.status));
         const text = await response.text();
         // a file from another module, or one the user opened, arrived first: keep it
-        if (takenFile.current || userLoaded.current) return;
-        handleVisualize(text, 'lammps', false); // the built-in C60 names no types for a later trajectory
+        if (takenFile.current || userLoaded.current || wantedExample.current || parseRequest.current > 0) return;
+        setFileFormat(first.format);
+        handleVisualize(text, first.format, false, first); // an example names no types for a later trajectory
       } catch {
-        setError('Failed to load the built-in C60 example.');
+        setError(`Failed to load the example "${first.title}".`);
       }
     };
     fetchInitialData();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [isParsing, setIsParsing] = useState(false);
+  /** The page was opened with a shared view (?s=), which the first structure keeps. */
+  const sharedView = useRef(typeof window !== 'undefined' && !!viewStateFromSearch(window.location.search));
+  /** Where the camera goes once an example is on screen. */
+  const cameraOnLoad = useRef<CameraPreset | null>(null);
+  useEffect(() => {
+    if (!moleculeData || !cameraOnLoad.current) return;
+    const preset = cameraOnLoad.current;
+    cameraOnLoad.current = null;
+    // after the scene has taken the new structure's size
+    const id = window.requestAnimationFrame(() => emitCameraCommand({ type: 'preset', preset }));
+    return () => window.cancelAnimationFrame(id);
+  }, [moleculeData]);
 
-  const applyParsed = useCallback((parsed: MoleculeData, format?: FileFormat, fromUser = true) => {
+  const applyParsed = useCallback((parsed: MoleculeData, format?: FileFormat, fromUser = true, from?: ViewerExample) => {
     if (parsed.atoms.length === 0) throw new Error('No atoms found in data. Check the format.');
     // the elements the user gave before to types this file leaves unknown (a type number is no element)
     parsedTypes.current = parsed.atomTypes;
@@ -404,17 +447,29 @@ const ViewerModule: React.FC<{
 
     // Color assignment: user-edited colors survive; others get CPK by element symbol, or a distinct colour per type
     // whose element is unknown.
-    const newCustomColors: Record<number, string> = {};
-    for (const info of Object.values(data.atomTypes)) {
-      const edited = userEditedTypes.current.has(info.id);
-      if (edited && vizConfig.customColors[info.id]) {
-        newCustomColors[info.id] = vizConfig.customColors[info.id];
-        continue;
-      }
-      newCustomColors[info.id] = defaultTypeColor(data.atomTypes, info.id);
+    const newCustomColors: Record<number, string> = from ? exampleColors(from, data.atomTypes) : {};
+    if (!from) {
+      for (const info of Object.values(data.atomTypes)) newCustomColors[info.id] = userEditedTypes.current.get(info.id) ?? defaultTypeColor(data.atomTypes, info.id);
     }
 
-    setVizConfig(prev => ({ ...prev, customColors: newCustomColors }));
+    // the user's own view first, without what the example before this file had set
+    const own = withoutExampleView(vizConfigRef.current, exampleView.current);
+    const motion = motionWithoutExample(motionRef.current, exampleMotion.current);
+    const nextMotion: Motion = from ? { rotate: from.rotate !== false, fps: from.fps ?? motion.fps } : motion;
+    exampleMotion.current = from ? { applied: nextMotion, before: motion } : null;
+    setAutoRotate(nextMotion.rotate);
+    setTrajFps(nextMotion.fps);
+    // a link that carries a view (?s=) keeps it: only what to undo later is noted
+    const linked = from && sharedView.current ? { ...initialConfig(), ...savedConfig() } : null;
+    sharedView.current = false;
+    const styled = from ? withExampleView(linked ?? own, from) : null;
+    exampleView.current = styled?.change ?? null;
+    setVizConfig({ ...(linked ? own : styled?.view ?? own), customColors: newCustomColors });
+    setExample(from?.id ?? null);
+    if (from) {
+      playOnLoad.current = from.fps !== undefined && !prefersReducedMotion();
+      cameraOnLoad.current = from.camera ?? 'iso';
+    }
     setMoleculeData(data);
     setError(null);
     // Very large systems render one static frame instead of spinning —
@@ -422,16 +477,16 @@ const ViewerModule: React.FC<{
     // saturate low-end/software renderers. Users can re-enable rotation.
     if (data.atoms.length > 20000) setAutoRotate(false);
     if (isMobile) setIsSidebarOpen(false);
-  }, [isMobile, vizConfig.customColors]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isMobile]);
 
   /**
    * Parse via Web Worker when available (keeps huge files from freezing the
    * UI); falls back to synchronous parsing otherwise.
    */
-  const handleVisualize = useCallback((text: string, format?: FileFormat, fromUser = true) => {
+  const handleVisualize = useCallback((text: string, format?: FileFormat, fromUser = true, from?: ViewerExample) => {
     setError(null);
     setIsParsing(true);
-    if (fromUser) userLoaded.current = true;
+    if (fromUser) { userLoaded.current = true; wantedExample.current = null; }
     const request = ++parseRequest.current;
     const current = () => request === parseRequest.current;
     const fmt = format ?? detectFileFormat('pasted.txt');
@@ -441,7 +496,7 @@ const ViewerModule: React.FC<{
         // synchronous fallback, without a worker: the parsers load only then (they stay out of the initial bundle)
         return import('../../services/fileParser').then((m) => m.parseFile(text, fmt));
       })
-      .then((d) => { if (current()) { applyParsed(d, fmt, fromUser); setInputText(text); } })
+      .then((d) => { if (current()) { applyParsed(d, fmt, fromUser, from); showInputText(text); } })
       .catch(e => {
         if (!current()) return;
         // A failed parse must never destroy the structure already on screen:
@@ -449,24 +504,30 @@ const ViewerModule: React.FC<{
         // message in the banner over the canvas instead.
         setError(e instanceof Error ? e.message : 'Failed to parse data file.');
       })
-      .finally(() => { if (current()) setIsParsing(false); });
+      .finally(() => { if (current()) { setIsParsing(false); setLoadingExample(null); } });
   }, [applyParsed]);
 
-  const loadExample = useCallback(async (file: string, format: FileFormat) => {
+  const loadExample = useCallback(async (ex: ViewerExample) => {
+    wantedExample.current = ex.id;
+    setLoadingExample(ex.id);
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}${file}`);
+      const response = await fetch(`${import.meta.env.BASE_URL}${ex.file}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
-      setFileFormat(format);
-      handleVisualize(text, format, false);
+      // another example, or a file of the user's, was opened while this one downloaded
+      if (wantedExample.current !== ex.id) return;
+      setFileFormat(ex.format);
+      handleVisualize(text, ex.format, false, ex);
     } catch {
-      setError(`Failed to fetch example: ${file}`);
+      if (wantedExample.current !== ex.id) return;
+      setLoadingExample(null);
+      setError(`The example "${ex.title}" could not be loaded. Check the connection and try again.`);
     }
   }, [handleVisualize]);
 
   /** The one path for a file's text: uploads, drops and incoming files all come through here. */
   const handleFileText = useCallback((name: string, content: string) => {
-    setInputText(content);
+    showInputText(content);
     // Known extensions keep their mapping; generic ones (.txt) are detected
     // from the content so an XYZ file named *.txt parses as XYZ.
     const detectedFormat = chooseUploadFormat(name, content);
@@ -601,6 +662,7 @@ const ViewerModule: React.FC<{
 
   /** Every view setting back to its default; the structure's type colours and sizes stay. */
   const resetView = () => {
+    exampleView.current = null; // the defaults are now what the user chose
     setVizConfig(prev => ({ ...initialConfig(), customColors: prev.customColors, typeRadii: prev.typeRadii }));
   };
 
@@ -619,7 +681,7 @@ const ViewerModule: React.FC<{
   };
 
   const updateCustomColor = (typeId: number, color: string) => {
-    userEditedTypes.current.add(typeId);
+    userEditedTypes.current.set(typeId, color);
     setVizConfig(prev => ({
       ...prev,
       customColors: { ...prev.customColors, [typeId]: color },
@@ -1004,19 +1066,6 @@ const ViewerModule: React.FC<{
           {/* ============================== DATA TAB */}
           {activeTab === 'data' && (
             <>
-              <section className={`rounded-xl p-4 text-sm border shadow-sm ${ct.card} ${ct.muted} leading-relaxed`}>
-                <div className={`flex items-center gap-2 mb-2.5 font-bold tracking-tight ${ct.accentText}`}>
-                  <Info size={15} /> Supported formats
-                </div>
-                <ul className="space-y-1.5 leading-relaxed">
-                  <li><span className={`font-semibold ${ct.accentText}`}>.data / .lmp</span> — LAMMPS (atomic·charge·molecular·full)</li>
-                  <li><span className={`font-semibold ${isDarkTheme(theme) ? 'text-[#e4b877]' : 'text-[#7a5716]'}`}>.xyz</span> — XYZ structures and multi-frame trajectories (playback)</li>
-                  <li><span className={`font-semibold ${isDarkTheme(theme) ? 'text-[#e4b877]' : 'text-[#7a5716]'}`}>.lammpstrj / .dump</span> — LAMMPS dump trajectories (playback)</li>
-                  <li><span className={`font-semibold ${isDarkTheme(theme) ? "text-[#c9a9d4]" : "text-[#7d5a8c]"}`}>.pdb</span> — Protein Data Bank (+CONECT, CRYST1)</li>
-                  <li><span className={`font-semibold ${isDarkTheme(theme) ? "text-[#cf8b76]" : "text-[#a4502f]"}`}>.cif</span> — Crystallographic Information Framework</li>
-                </ul>
-              </section>
-
               <section className="space-y-3">
                 <h3 className={`text-sm font-bold tracking-tight ${ct.header}`}>Load structure</h3>
                 <label className={`flex cursor-pointer items-center justify-center gap-2 px-3 py-3 rounded-xl text-sm font-semibold transition-colors shadow-sm hover:shadow ${ct.accent}`}>
@@ -1033,19 +1082,9 @@ const ViewerModule: React.FC<{
                     }}
                   />
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {EXAMPLES.map(ex => (
-                    <button
-                      key={ex.file}
-                      onClick={() => loadExample(ex.file, ex.format)}
-                      className={`px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors shadow-sm hover:shadow ${ct.button}`}
-                      title={`Load ${ex.label} example`}
-                    >
-                      {ex.label}
-                    </button>
-                  ))}
-                </div>
               </section>
+
+              <ViewerExamples ct={ct} dark={isDarkTheme(theme)} current={example} loading={loadingExample} onLoad={loadExample} />
 
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -1067,17 +1106,33 @@ const ViewerModule: React.FC<{
                 </div>
                 <textarea
                   value={inputText}
-                  onChange={e => setInputText(e.target.value)}
-                  placeholder="# Paste LAMMPS / XYZ / PDB / CIF content here…"
+                  onChange={e => { setInputText(e.target.value); setLongText(0); }}
+                  placeholder={longText
+                    ? `The file on screen (${(longText / 2 ** 20).toFixed(1)} MB) is too long to edit here. Paste other content to replace it.`
+                    : '# Paste LAMMPS / XYZ / PDB / CIF content here…'}
                   className={`w-full h-44 border rounded-xl p-3.5 text-sm font-mono resize-y focus:outline-none leading-relaxed ${ct.input}`}
                   spellCheck={false}
                 />
                 <button
                   onClick={() => handleVisualize(inputText, fileFormat)}
-                  className={`w-full py-3 rounded-xl text-sm font-bold tracking-wide transition-colors shadow-sm hover:shadow ${ct.go}`}
+                  disabled={!inputText.trim()}
+                  className={`w-full py-3 rounded-xl text-sm font-bold tracking-wide transition-colors shadow-sm hover:shadow disabled:opacity-50 ${ct.go}`}
                 >
                   Visualize
                 </button>
+              </section>
+
+              <section className={`rounded-xl p-4 text-sm border shadow-sm ${ct.card} ${ct.muted} leading-relaxed`}>
+                <div className={`flex items-center gap-2 mb-2.5 font-bold tracking-tight ${ct.accentText}`}>
+                  <Info size={15} /> Supported formats
+                </div>
+                <ul className="space-y-1.5 leading-relaxed">
+                  <li><span className={`font-semibold ${ct.accentText}`}>.data / .lmp</span> — LAMMPS (atomic·charge·molecular·full)</li>
+                  <li><span className={`font-semibold ${isDarkTheme(theme) ? 'text-[#e4b877]' : 'text-[#7a5716]'}`}>.xyz</span> — XYZ structures and multi-frame trajectories (playback)</li>
+                  <li><span className={`font-semibold ${isDarkTheme(theme) ? 'text-[#e4b877]' : 'text-[#7a5716]'}`}>.lammpstrj / .dump</span> — LAMMPS dump trajectories (playback)</li>
+                  <li><span className={`font-semibold ${isDarkTheme(theme) ? "text-[#c9a9d4]" : "text-[#7d5a8c]"}`}>.pdb</span> — Protein Data Bank (+CONECT, CRYST1)</li>
+                  <li><span className={`font-semibold ${isDarkTheme(theme) ? "text-[#cf8b76]" : "text-[#a4502f]"}`}>.cif</span> — Crystallographic Information Framework</li>
+                </ul>
               </section>
 
               {moleculeData && (
@@ -1284,6 +1339,21 @@ const ViewerModule: React.FC<{
                     <Maximize2 size={12} /> Fit
                   </button>
                 </div>
+                <div className="flex items-center justify-between gap-2 pt-1" role="group" aria-label="Axis that points up">
+                  <span className={`text-[11px] ${ct.muted}`}>Up axis (z for gravity, slabs and membranes)</span>
+                  <span className="flex gap-1">
+                    {(['y', 'z'] as const).map(a => (
+                      <button
+                        key={a}
+                        onClick={() => updateConfig('upAxis', a)}
+                        aria-pressed={(vizConfig.upAxis ?? 'y') === a}
+                        className={`min-h-6 min-w-8 rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${(vizConfig.upAxis ?? 'y') === a ? ct.accent : ct.chip}`}
+                      >
+                        {a}
+                      </button>
+                    ))}
+                  </span>
+                </div>
               </section>
 
               <section className="space-y-2">
@@ -1479,8 +1549,10 @@ const ViewerModule: React.FC<{
                   </div>
                   <p className="leading-relaxed">
                     Load a <span className="font-semibold">LAMMPS dump</span> (`.lammpstrj`/`.dump`) or multi-frame <span className="font-semibold">XYZ</span> trajectory to unlock analysis.
-                    Try the bundled <em>LJ melt · Dump</em> or <em>Trajectory · XYZ</em> examples in the Data tab.
                   </p>
+                  <button onClick={() => loadExample(exampleById('melt')!)} className={`mt-3 w-full rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${ct.button}`}>
+                    Open the Lennard-Jones melt example
+                  </button>
                   <p className={`mt-2 text-xs ${ct.muted}`}>
                     Once loaded, this tab shows RDF, MSD, density profiles and velocity histograms — all computed locally, with CSV export.
                   </p>
@@ -1668,7 +1740,7 @@ const ViewerModule: React.FC<{
                     </h3>
                     <p className={`text-[10px] leading-relaxed ${ct.muted}`}>
                       Tip: use <span className="font-semibold">View → Atom size</span> and <span className="font-semibold">Scene → Box / Axes</span> while scrubbing.
-                      For 2D LJ runs the box is thin (z≈1); enable <span className="font-semibold">Box</span> to see it, and use <span className="font-semibold">Top</span> camera for a clear 2D view. Video `● Rec` captures the live canvas at 60 fps.
+                      For 2D LJ runs the box is thin (z≈1); enable <span className="font-semibold">Box</span> to see it, and use the <span className="font-semibold">Front</span> camera view for a flat picture. Video `● Rec` captures the live canvas at 60 fps.
                     </p>
                   </section>
                 </>
@@ -1736,7 +1808,7 @@ const ViewerModule: React.FC<{
             )}
             {moleculeData && (
               <div className={`rounded-lg px-2 py-1.5 text-[10px] shadow-lg backdrop-blur hidden sm:block sm:px-3 sm:py-2 sm:text-[11px] font-mono ${ct.card}`}>
-                {moleculeData.atoms.length.toLocaleString()} atoms
+                {(activeData ?? moleculeData).atoms.length.toLocaleString()} atoms
                 {moleculeData.bonds.length > 0 && ` · ${moleculeData.bonds.length.toLocaleString()} bonds`}
                 {moleculeData.box && ' · cell'}
                 {frameCount > 1 && ` · ${frameCount} frames`}

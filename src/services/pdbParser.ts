@@ -1,5 +1,6 @@
 import { Atom, Bond, MoleculeData, AtomTypeInfo, BoxBounds, TrajectoryFrame } from '../types';
 import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
+import { inferBonds } from './bondInference';
 
 /**
  * Parses PDB (Protein Data Bank) format — including multi-model entries.
@@ -7,7 +8,7 @@ import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
  * Supported records:
  *  - ATOM / HETATM : coordinates + element
  *  - MODEL / ENDMDL: one TrajectoryFrame per model (NMR entries carry many)
- *  - CONECT        : explicit bonds (deduplicated, fixed-width fields)
+ *  - CONECT        : explicit bonds (deduplicated, fixed-width fields); the others come from the distances (below)
  *  - CRYST1        : unit cell -> simulation box (a b c alpha beta gamma)
  *
  * Multi-model: every MODEL/ENDMDL block becomes a TrajectoryFrame; the FIRST
@@ -45,6 +46,12 @@ import { ELEMENT_DATA, getAtomicNumberFromSymbol } from '../constants';
  * CONECT (wwPDB format 3.3, sect10) uses fixed 5-character fields: the serial
  * in columns 7-11 and bonded serials in 12-16, 17-21, 22-26, 27-31 —
  * whitespace splitting would fuse two touching 5-digit serials.
+ *
+ * Bonds of standard residues are not in the file. wwPDB format 3.3, sect10: "The CONECT records specify connectivity
+ * between atoms for which coordinates are supplied", and they are "mandatory for HET groups (excluding water) and for
+ * other bonds not specified in the standard residue connectivity table". So a protein lists only its hetero groups and
+ * disulfides, and without the rest it would be a cloud of loose atoms. The missing bonds are taken from the distances
+ * (inferBonds), except between two atoms that both have CONECT records: their bonds are all in the file.
  */
 export const parsePDBFile = (data: string): MoleculeData => {
   const lines = data.split('\n');
@@ -195,7 +202,7 @@ export const parsePDBFile = (data: string): MoleculeData => {
   // Model 1 is the reference structure.
   const atoms = frames.length > 0 ? frames[0].atoms : [];
 
-  // --- Bonds: CONECT only, resolved against model 1's serials ---
+  // --- Bonds: CONECT, resolved against model 1's serials ---
   const serialToId: Record<number, number> = {};
   if (modelSerials.length > 0) {
     const refSerials = modelSerials[0];
@@ -233,6 +240,15 @@ export const parsePDBFile = (data: string): MoleculeData => {
     }
   }
 
+  const explicit = new Set<number>();
+  for (const b of bonds) { explicit.add(b.atom1Id); explicit.add(b.atom2Id); }
+  let bondsInferred = false;
+  for (const b of inferBonds(atoms)) {
+    if (explicit.has(b.atom1Id) && explicit.has(b.atom2Id)) continue;
+    bonds.push({ id: bondId++, type: 1, atom1Id: b.atom1Id, atom2Id: b.atom2Id });
+    bondsInferred = true;
+  }
+
   // --- Type metadata from model 1 ---
   const atomTypes: Record<number, AtomTypeInfo> = {};
   const usedTypes = Array.from(new Set(atoms.map(a => a.type)));
@@ -251,7 +267,8 @@ export const parsePDBFile = (data: string): MoleculeData => {
   }
 
   // --- Extents across ALL kept models (consistent with the other parsers —
-  // the canvas factors the box in separately for framing) ---
+  // the canvas factors the box in separately for framing). The centre is the molecule's: its place in the crystal cell
+  // is arbitrary, often outside of it ---
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const f of frames) {
@@ -263,7 +280,6 @@ export const parsePDBFile = (data: string): MoleculeData => {
   }
 
   const safeCenter = (() => {
-    if (box) return { x: box.xhi / 2, y: box.yhi / 2, z: box.zhi / 2 };
     if (atoms.length > 0) {
       return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
     }
@@ -277,7 +293,8 @@ export const parsePDBFile = (data: string): MoleculeData => {
     min: { x: minX, y: minY, z: minZ },
     max: { x: maxX, y: maxY, z: maxZ },
     center: safeCenter,
-    ...(box ? { box } : {}),
+    ...(bondsInferred ? { bondsInferred } : {}),
+    ...(box ? { box, frameByAtoms: true } : {}),
     ...(frames.length > 1 ? { frames } : {}),
   };
 };

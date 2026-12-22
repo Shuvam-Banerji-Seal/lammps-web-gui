@@ -1,0 +1,61 @@
+colvarsTrajFrequency 5
+colvarsRestartFrequency 20
+indexFile w781cv_files.ndx
+
+colvar {
+  name r
+  width 0.01
+  rmsd {
+    atoms { indexGroup ring }
+    refPositionsFile w781cv_ring.xyz
+  }
+}
+
+colvar {
+  name oa
+  orientationAngle {
+    atoms {
+      name prot
+      atomNumbers 5 6 7 8 21 22 23
+    }
+    refPositionsFile w781cv_all.xyz
+  }
+}
+
+colvar {
+  name dz
+  width 0.1
+  distanceZ {
+    main {
+      atomsOfGroup prot
+      indexGroup tail
+      atomNumbersRange 100-103
+      centerToReference on
+      rotateToReference on
+      fittingGroup { indexGroup fit }
+      refPositionsFile w781cv_all.xyz
+    }
+    ref { dummyAtom (0.1, 0.2, 0.1) }
+  }
+}
+
+harmonic {
+  colvars r
+  centers 0.02
+  forceConstant 0.5
+  outputEnergy on
+}
+
+harmonic {
+  colvars oa
+  centers 30.0
+  forceConstant 0.01
+  outputEnergy on
+}
+
+harmonic {
+  colvars dz
+  centers 0.6
+  forceConstant 2.0
+  outputEnergy on
+}

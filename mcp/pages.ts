@@ -18,7 +18,7 @@
  */
 import { parseMarkdown, type Block, type Inline } from '../src/lammps/markdown';
 import type { Knowledge } from './knowledge';
-import { GUIDES } from './sources';
+import { GUIDES, SITE } from './sources';
 
 export const REPO = 'https://github.com/Shuvam-Banerji-Seal/lammps-web-gui';
 const AUTHOR = { '@type': 'Person', '@id': 'https://shuvam-banerji-seal.github.io/#person', name: 'Shuvam Banerji Seal', url: 'https://shuvam-banerji-seal.github.io/' };
@@ -72,11 +72,20 @@ export const blocksHtml = (blocks: Block[]): string => blocks.map((b) => {
   }
 }).join('\n');
 
+/** Where a GitHub wiki link `[[Page Name]]` points: the page's guide on this site, or its file in wiki/ on GitHub. */
+export const wikiLink = (page: string): string => {
+  const file = `wiki/${page.trim().replace(/\s+/g, '-')}.md`;
+  const guide = GUIDES.find((g) => g.file === file);
+  return guide ? `${SITE}guides/${guide.id}/` : `${REPO}/blob/main/${file}`;
+};
+
 /**
  * A guide's Markdown made ready for the parser: links relative to its file in the repository point at the file on
  * GitHub (the parser keeps only http(s) links), headings deeper than ### become ###, and the wrapped lines of a list
- * item join the item (the notebook parser reads each list line as one item). The first `# title` line is dropped,
- * because the page shows the guide's title as its h1.
+ * item join the item (the notebook parser reads each list line as one item). GitHub wiki links (`[[Page Name]]` or
+ * `[[text|Page Name]]`) become ordinary links: to the page's guide on this site when it is one, otherwise to the
+ * page's file in wiki/ on GitHub. The first `# title` line is dropped, because the page shows the guide's title as
+ * its h1.
  */
 export const prepareGuide = (text: string, file: string): string => {
   const dir = file.split('/').slice(0, -1);
@@ -100,6 +109,11 @@ export const prepareGuide = (text: string, file: string): string => {
     if (inFence) { lines.push(raw); continue; }
     const line = raw
       .replace(/^#{4,}[ \t]+/, '### ')
+      .replace(/\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]/g, (_m, a: string, b?: string) => {
+        const text = a.trim();
+        const page = (b ?? a).trim();
+        return `[${text}](${wikiLink(page)})`;
+      })
       .replace(/\]\(([^)\s]+)\)/g, (m, rel: string) => { const abs = resolve(rel); return abs ? `](${abs})` : m; });
     if (line.trim() === '') { inItem = false; lines.push(line); continue; }
     if (inItem && !LIST.test(line) && !BLOCK.test(line)) { lines[lines.length - 1] += ` ${line.trim()}`; continue; }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Session } from '../src/engine/interpreter';
 import { parseFile } from '../src/services/fileParser';
-import { chooseUploadFormat } from '../src/services/fileFormat';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { VIEWER_FILE_ACCEPT, chooseUploadFormat } from '../src/services/fileFormat';
 import { parseDumpFile } from '../src/services/dumpParser';
 import { isCfgDump, isYamlDump } from '../src/services/dumpFormats';
 
@@ -147,5 +149,33 @@ C
     const m = parseDumpFile(cfg);
     expect(symbols(m)).toEqual(['C', 'C']);
     expect(m.atoms[1].x).toBeCloseTo(2, 10);
+  });
+});
+
+describe("the viewer's file picker", () => {
+  const accepted = VIEWER_FILE_ACCEPT.split(',');
+
+  it('offers every extension the File Formats guide says the viewer reads, and gzipped files', () => {
+    // the guide's opening paragraph names the extensions read by name and by content
+    const guide = readFileSync(join(__dirname, '..', 'wiki', 'File-Formats.md'), 'utf8');
+    const intro = guide.slice(0, guide.indexOf('\n---'));
+    const named = [...intro.matchAll(/`(\.[a-z0-9]+)`/g)].map((m) => m[1]);
+    expect(named).toEqual(expect.arrayContaining(['.data', '.xyz', '.lammpstrj', '.txt', '.yaml', '.cfg']));
+    for (const ext of named) expect(accepted).toContain(ext);
+    expect(accepted).toContain('.gz');
+    expect(accepted).toContain('.yml');
+  });
+
+  it('is the list the Structure Viewer passes to its file input', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'components', 'workbench', 'ViewerModule.tsx'), 'utf8');
+    expect(src).toContain('accept={VIEWER_FILE_ACCEPT}');
+    expect(src).not.toMatch(/accept="\.data,/);
+  });
+
+  it('reads a .yaml or .yml dump and a .cfg file by content', () => {
+    const yaml = '---\nnatoms: 1\nkeywords: [ id, type, x, y, z, ]\ndata:\n  - [ 1, 1, 0, 0, 0, ]\n...\n';
+    expect(chooseUploadFormat('dump.yaml', yaml)).toBe('lammpsdump');
+    expect(chooseUploadFormat('dump.yml', yaml)).toBe('lammpsdump');
+    expect(chooseUploadFormat('w.0.cfg', 'Number of particles = 1\n')).toBe('lammpsdump');
   });
 });

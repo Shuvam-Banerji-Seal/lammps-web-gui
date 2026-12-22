@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildKnowledge, type Knowledge } from '../mcp/knowledge';
-import { readSources } from '../mcp/sources';
-import { blocksHtml, FAQ, notFoundPage, prepareGuide, screenshotFiles, sitemapWith, sitePages, REPO } from '../mcp/pages';
+import { readSources, SITE } from '../mcp/sources';
+import { blocksHtml, FAQ, notFoundPage, prepareGuide, screenshotFiles, sitemapWith, sitePages, REPO, wikiLink } from '../mcp/pages';
 import { parseMarkdown } from '../src/lammps/markdown';
 
 const root = join(__dirname, '..');
@@ -119,6 +119,27 @@ describe('guides as HTML', () => {
     expect(html).not.toMatch(/<script|<img|href="javascript/);
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('&lt;/code&gt;&lt;img src=x&gt;');
+  });
+
+  it('turn GitHub wiki links into links: to the guide on this site, or to the wiki file on GitHub', () => {
+    expect(wikiLink('Script Check')).toBe(`${SITE}guides/script-check/`);
+    expect(wikiLink('Concept Branching')).toBe(`${REPO}/blob/main/wiki/Concept-Branching.md`);
+    const md = prepareGuide('See [[Concept Branching]] and [[the formats|File Formats]].\n\n```\n[[Not A Link]]\n```\n', 'wiki/Script-Check.md');
+    expect(md).toContain(`[Concept Branching](${REPO}/blob/main/wiki/Concept-Branching.md)`);
+    expect(md).toContain(`[the formats](${SITE}guides/file-formats/)`);
+    expect(md).toContain('[[Not A Link]]');
+    const html = blocksHtml(parseMarkdown(md));
+    expect(html).toContain(`<a href="${REPO}/blob/main/wiki/Concept-Branching.md">Concept Branching</a>`);
+  });
+
+  it('leave no wiki link as text, and point every one at a page that exists', () => {
+    for (const g of k.guides) {
+      const p = pages.find((x) => x.path === `guides/${g.id}/`)!;
+      expect(p.html, g.id).not.toMatch(/\[\[[^\]]+\]\]/);
+      for (const m of g.text.matchAll(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g)) {
+        expect(existsSync(join(root, 'wiki', `${m[1].trim().replace(/\s+/g, '-')}.md`)), m[0]).toBe(true);
+      }
+    }
   });
 
   it('render every guide with its headings and code blocks', () => {

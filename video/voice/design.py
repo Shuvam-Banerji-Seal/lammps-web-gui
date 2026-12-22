@@ -1,9 +1,8 @@
-"""Candidate voices with Qwen3-TTS VoiceDesign. Run with workflow_v/.venv-tts. design.py <name>.."""
+"""Candidate voices with Qwen3-TTS VoiceDesign. design.py <name>.."""
 import os
 FILM = os.environ.get('FILM') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this video/ folder
 import sys, time, torch, numpy as np, soundfile as sf
 from qwen_tts import Qwen3TTSModel
-import os
 DEV = os.environ.get('DEV', 'cpu'); torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', 8)))
 M = os.environ['QWEN_TTS_DESIGN']
 V = {

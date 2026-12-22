@@ -1,4 +1,6 @@
 """Sound effects, synthesized: every sound is a short recipe of noise, sines and filters."""
+import os
+FILM = os.environ.get('FILM') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this video/ folder
 import numpy as np, soundfile as sf
 from scipy.signal import butter, sosfilt, fftconvolve
 SR = 48000; rng = np.random.default_rng(5)
@@ -12,7 +14,7 @@ def sweep(x, f0, f1, bw=.5, curve=1.):  # band-pass whose centre glides
     return out
 def room(x, s=2.2, mix=.35, hi=6000):
     ir = np.stack([flt(noise(s) * np.exp(-t(s) / (s / 5)), 'low', hi) for _ in range(2)], 1); ir /= np.sqrt((ir ** 2).sum(0)); d = x if x.ndim == 2 else np.stack([x, x], 1); pad = np.concatenate([d, np.zeros((len(ir), 2))]); w = np.stack([fftconvolve(pad[:, c], ir[:, c])[:len(pad)] for c in (0, 1)], 1); return pad * (1 - mix) + w * mix * 1.6
-def save(n, x, peak=.9): x = x if x.ndim == 2 else np.stack([x, x], 1); sf.write(f'{n}.wav', (x / np.abs(x).max() * peak).astype(np.float32), SR); print(n, f'{len(x)/SR:.2f}s')
+def save(n, x, peak=.9): x = x if x.ndim == 2 else np.stack([x, x], 1); sf.write(f'{FILM}/sfx/{n}.wav', (x / np.abs(x).max() * peak).astype(np.float32), SR); print(n, f'{len(x)/SR:.2f}s')
 T = t(3.2); f = 30 + 95 * np.exp(-T / .09); boom = np.tanh(2.2 * np.sin(2 * np.pi * np.cumsum(f) / SR) * env(len(T), .002, .75)); crack = flt(noise(3.2), 'band', [900, 7000]) * env(len(T), .001, .05); body = flt(noise(3.2), 'low', 380) * env(len(T), .002, .28)
 save('impact', room(boom + .5 * crack + .8 * body, 3.2, .3))
 T = t(4.0); f = 27 + 45 * np.exp(-T / .5); save('subdrop', np.tanh(1.6 * np.sin(2 * np.pi * np.cumsum(f) / SR)) * env(len(T), .01, 1.3))

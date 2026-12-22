@@ -1,3 +1,3 @@
 #!/bin/bash
-# quiet.sh <take.py>..: film with my own renders paused
-P=$(pgrep -f 'node render.cjs'); [ -n "$P" ] && kill -STOP $P; for t in "$@"; do timeout 400 python3 ctl.py takes/$t.py; done; [ -n "$P" ] && kill -CONT $P 2>/dev/null
+# quiet.sh <take>..: film takes one after the other
+cd "$(dirname "$(readlink -f "$0")")"; for t in "$@"; do timeout 400 python3 ctl.py takes/$t.py || exit 1; done

@@ -1,5 +1,5 @@
 exec(open(f'{FILM}/record/takes/nblib.py').read())
-C = cell(3); bad = C[0].replace('coul/long', 'coul/lnog')
+C = cell(3); C = ['\n\n'.join(C[:-1]), C[-1]]; bad = C[0].replace('coul/long', 'coul/lnog')
 see(by_label('Add a code cell below cell 2')); d.move(*c.at(by_label('Add a code cell below cell 2'))); time.sleep(.3)
 k = Take('nb2'); k.cam(); time.sleep(.3); d.click(); time.sleep(.4); see(cell_box(3)); d.click(*c.at(cell_box(3))); follow(3); k.cam(rect=(.29, .5), zoom=1.55)
 k.say('n08'); block(bad, 14.5); k.hush(.2)

@@ -12,6 +12,8 @@ sfx/*.wav
 sim/hero/
 render3d/hero.*
 record/live.sock
+record/native_results.json
+__pycache__/
 edit/node_modules/
 edit/package-lock.json
 edit/out/

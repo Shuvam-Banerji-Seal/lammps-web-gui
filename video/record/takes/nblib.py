@@ -2,7 +2,7 @@ exec(open(f'{FILM}/record/lib.py').read()); exec(open(f'{FILM}/record/take.py').
 SITE = globals().get('BUILD') or 'http://127.0.0.1:8798/lammps-web-gui/'
 MB = 'document.querySelector(\'button[title^="Notebook: "]\')'; NBCV = 'document.querySelector("canvas")'
 STOP = 'document.querySelector(\'button[aria-label="Stop the run"]\')'
-def cell(n): return [b.strip('\n') for b in open(f'{FILM}/sim/cells/{n}.txt').read().split('\n@\n')]
+def cell(n): return cells_of(f'{FILM}/sim/graphene-water.in')[n - 1].split('\n\n')   # the blocks of a cell, each typed in one go
 def idle(timeout=60, start=1.0): time.sleep(start); c.wait(f'{STOP}.disabled', timeout, 'the run did not end')
 def out(n): return c.js(f'document.querySelector(\'[aria-label="Cell {n} output"]\')?.innerText') or ''
 def shift_enter(): d._rd('NotifyKeyboardKeysym', '(ub)', 0xffe1, True); time.sleep(.05); d.key(0xff0d); time.sleep(.03); d._rd('NotifyKeyboardKeysym', '(ub)', 0xffe1, False)

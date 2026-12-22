@@ -6,5 +6,5 @@ f = open(f'{FILM}/sim/hero/hero.lammpstrj'); X = []; S = []
 while (l := f.readline()):
     S.append(int(f.readline())); f.readline(); n = int(f.readline()); [f.readline() for _ in range(5)]
     a = np.array([f.readline().split() for _ in range(n)], dtype=float); a = a[np.argsort(a[:, 0])]; t = a[:, 1].astype(int); X.append(a[:, 2:5])
-X = np.array(X, dtype=np.float32); X.tofile('hero.bin'); json.dump({'frames': len(X), 'n': len(t), 'types': t.tolist(), 'steps': S, 'L': [39.36, 38.347605]}, open('hero.json', 'w'))
+X = np.array(X, dtype=np.float32); X.tofile(f'{FILM}/render3d/hero.bin'); json.dump({'frames': len(X), 'n': len(t), 'types': t.tolist(), 'steps': S, 'L': [39.36, 38.347605]}, open(f'{FILM}/render3d/hero.json', 'w'))
 lid = X[:, t == 3][:, 576:, 2].mean(1); print(X.shape, S[:3], S[-1], 'lid', lid[::50].round(2))

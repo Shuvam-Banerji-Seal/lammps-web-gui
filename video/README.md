@@ -28,26 +28,36 @@ Do not put numbers into the films that grow with the project (tests, styles, exa
 
 ## Making them
 
-Everything the scripts write stays in this folder and is ignored by git. `FILM` moves it elsewhere.
+Everything the scripts write stays in this folder and is ignored by git. The Python scripts need numpy, scipy, soundfile, soxr and
+pyloudnorm; the voice scripts also qwen-tts, transformers and librosa.
 
 ```bash
 cd video
 # 1 the trajectory: run sim/graphene-water.in up to cell 4 with
 #     dump film all custom 10 hero.lammpstrj id type xu yu zu
-#   into sim/hero/, then
+#   move the file to sim/hero/, then
 python3 render3d/prep.py
-# 2 voices (a Python with qwen-tts; QWEN_TTS_DESIGN, QWEN_TTS_BASE and WHISPER are model folders), music, effects
-python voice/design.py trailer alto && python voice/lines.py AD voice/cand_trailer_1.wav && python voice/lines.py TOUR voice/cand_alto_1.wav && python voice/pace.py
-python3 music/make.py && python3 sfx/make.py
-# 3 the footage: a build of the app on http://127.0.0.1:8798/lammps-web-gui/
-record/up.sh && python3 record/ctl.py record/takes/open.py && record/quiet.sh viewer measure builder nb1 nb2 nb3 nb4 nb5 nb6 misc tests opening
+# 2 voices (QWEN_TTS_DESIGN, QWEN_TTS_BASE and WHISPER are model folders); check.py also writes the lengths that the edit needs
+python3 voice/design.py trailer alto
+python3 voice/lines.py AD voice/cand_trailer_1.wav && python3 voice/lines.py TOUR voice/cand_alto_1.wav
+python3 voice/check.py && python3 voice/pace.py
+#   effects, and music from a ComfyUI on port 8190 (copy its output files to music/)
+python3 sfx/make.py && python3 music/make.py
+# 3 the footage: a build of the app on http://127.0.0.1:8798/lammps-web-gui/, and a results file of the native test runner
+#   (native-bench/README.md) as record/native_results.json
+record/up.sh && python3 record/ctl.py record/takes/open.py
+record/quiet.sh opening viewer measure builder nb1 nb2 nb3 nb3b nb4 nb5 nb6 misc tests ad_nb ad_ui ad_ui2 ad_ui3
+python3 record/ctl.py quit
 # 4 the 3D scenes (PLAYWRIGHT is a playwright-core folder)
 FPS60=1 Q=160 node render3d/render.cjs answer render/answer 0 360 .5      # also drop, trap, squeeze, sheet
-# 5 the edit: npm install in edit/, Inter, JetBrains Mono and Big Shoulders Display (OFL) as woff2 in edit/public/fonts/
+# 5 the edit: npm install in edit/; Inter, JetBrains Mono and Big Shoulders Display (OFL) as Inter.woff2, JetBrainsMono.woff2 and
+#   BigShoulders.woff2 in edit/public/fonts/
 edit/clips.sh && edit/heroes.sh drop trap squeeze answer sheet && python3 edit/tour_edl.py
 edit/render.sh Ad 5136 12 4 4 && edit/render.sh Tour 13234 24 4 4
-python sfx/mix_ad.py && python sfx/mix_tour.py && python3 edit/subs.py
+python3 sfx/mix_ad.py && python3 sfx/mix_tour.py && python3 edit/subs.py
 edit/finish.sh Ad ad_mix.wav ad.mp4 22 2 "Three Layers" && edit/finish.sh Tour tour_mix.wav tour.mp4 23 0 "The Complete Tour"
+#   the thumbnails: a frame of the answer scene as edit/public/img/layers.jpg, then in edit/
+npx remotion still src/index.ts ThumbAd out/ThumbAd.jpg               # also ThumbTour
 ```
 
 Two traps: a shell with `OMP_PROC_BIND` set makes ffmpeg 4 run every thread on one core (the scripts unset it), and Mutter sends a picture

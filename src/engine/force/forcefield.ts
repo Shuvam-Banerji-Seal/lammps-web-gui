@@ -3,7 +3,7 @@ import { BOND, COMM, KSPACE, PAIR, RunTimer } from '../timer';
 import type { ThreadSkip } from '../cpu/pairThreads';
 import type { SimState, TopoList } from '../types';
 import type { Geometry } from '../domain';
-import type { Neighbor, SpecialSettings } from '../neighbor';
+import { emptyList, type Neighbor, type SpecialSettings } from '../neighbor';
 import { buildAtomMap, buildSpecial, dropTopoType, filterTopo, hasCharge, removeSpecial12, type SpecialList, APIP_F_CONST_LAMBDA, APIP_F_DYN_LAMBDA, APIP_LAMBDA_REQUIRED } from '../atoms';
 import { BOND_REMOVED, clearAccum, newAccum, StyleError, type Accum, type Bonded, type BondedCompute, type KSpace, type Pair, type PairCompute, type PairKernels, type StyleContext } from './types';
 import { PairHybrid } from './pair/hybrid';
@@ -441,6 +441,21 @@ export class ForceField {
     const maxOrder: 1 | 2 | 3 = this.special.one5 ? 3 : one(1) && one(2) ? 1 : one(2) ? 2 : 3;
     const list = buildSpecial(s, { angle: this.special.angle, dihedral: this.special.dihedral, ignoreBond, maxOrder });
     return this.specialHook ? this.specialHook(list, s) : list;
+  }
+
+  /**
+   * For a run whose pair term a backend computes (run/accel.ts): the pair style's own compute on a list without pairs. A
+   * style keeps what its single() reads from its last compute (the Coulomb constant), and the computes and fixes that ask
+   * for single pairs (group/group, pair/local, bond special, ...) would otherwise find the value of no evaluation at all.
+   */
+  primePair(s: SimState, nb: Neighbor, geom: Geometry): void {
+    const none = emptyList(0), acc = newAccum();
+    clearAccum(acc);
+    this.pair?.compute({
+      s, nb, geom, x: new Float64Array(0), f: new Float64Array(0), type: new Int32Array(0), q: new Float64Array(0), nlocal: 0, nall: 0,
+      half: none, full: none, specialLJ: this.specialLJ, specialCoul: this.specialCoul,
+      qqrd2e: s.units.qqr2e * (this.pair.coulConstScale ?? 1) / this.dielectric, acc, historyUpdate: false, eatom: null, vatom: null,
+    });
   }
 
   /** Forces on every owned atom into s.f; energies and virial into this.acc. */

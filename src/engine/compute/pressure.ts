@@ -100,6 +100,8 @@ export class ComputePressure extends Compute {
     }
   }
 
+  override get needsSubStyle(): boolean { return this.hybridStyle !== null; }
+
   /** The raw virial sum of the selected terms (energy units, no volume, kinetic or tail terms), as a copy. */
   rawVirial(): Float64Array {
     return Float64Array.from(this.virial());

@@ -118,6 +118,8 @@ export class ComputePair extends Compute {
     return { style: pf, rec: null };
   }
 
+  override get needsSubStyle(): boolean { const p = this.sys.ff.pair; return p instanceof PairHybrid && p.name !== this.pstyle; }
+
   /** Energies of the last evaluation: evdwl without tail corrections, and ecoul. */
   private energies(): { evdwl: number; ecoul: number } {
     const a = this.sys.forces();

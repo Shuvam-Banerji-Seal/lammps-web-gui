@@ -7,6 +7,7 @@
  * and the WebGPU adapter.
  */
 import { LINUX_GPU_OPTIONS } from './gpuOptions';
+import { isLoadError } from './loadFailure';
 import type { WebGpuAdapterInfo } from './gpu/webgpuForces';
 
 /**
@@ -32,6 +33,8 @@ export interface DeviceProfile {
   /** SharedArrayBuffer + Atomics in a cross-origin isolated context: every threaded pair style can run. */
   sharedMemory: boolean;
   gpu: WebGpuAdapterInfo;
+  /** The engine's WebGPU file did not load, so whether there is a GPU is not known (loadFailure.ts). */
+  gpuNotLoaded?: boolean;
 }
 
 const nav = (): { hardwareConcurrency?: number; deviceMemory?: number; gpu?: unknown } =>
@@ -46,13 +49,14 @@ export const probeDevice = async (measure?: (reported: number) => Promise<number
   const n = nav();
   const cores = n.hardwareConcurrency && n.hardwareConcurrency > 0 ? n.hardwareConcurrency : 1;
   const measuring = measure && typeof Worker !== 'undefined' ? measure(cores).catch(() => null) : null;
+  let gpuNotLoaded = false;
   let gpu: WebGpuAdapterInfo = { kind: 'none', name: '', compatibility: false, maxStorageBufferMB: 0 };
   if (n.gpu) {
     try {
       // loaded on demand, like the WebGPU backend itself
       const { webgpuAdapterInfo } = await import('./gpu/webgpuForces');
       gpu = await webgpuAdapterInfo();
-    } catch { /* no adapter */ }
+    } catch (e) { gpuNotLoaded = isLoadError(e); /* otherwise no adapter */ }
   }
   const measured = measuring ? await measuring : null;
   return {
@@ -62,6 +66,7 @@ export const probeDevice = async (measure?: (reported: number) => Promise<number
     workers: typeof Worker !== 'undefined',
     sharedMemory: sharedMemoryAvailable(),
     gpu,
+    ...(gpuNotLoaded ? { gpuNotLoaded } : {}),
   };
 };
 
@@ -95,7 +100,8 @@ export const autoPlan = (d: DeviceProfile): AutoPlan => {
   if (d.gpu.kind === 'hardware') {
     return { backend: 'webgpu', threads, why: `hardware GPU${d.gpu.name ? ` (${d.gpu.name})` : ''} for the pair styles of its kernels (the lj/cut, lj/class2, buck, born, morse, soft, yukawa and lj96/cut families with cut or long-range Coulomb, coul/cut, coul/long, lj/charmm/coul/long, table, eam, eam/alloy and eam/fs, sw, sw/mod, tersoff and the TIP4P water styles; bonded terms and kspace on the CPU beside them); ${cpu} for everything else` };
   }
-  const gpuNote = d.gpu.kind === 'software'
+  const gpuNote = d.gpuNotLoaded ? 'the WebGPU part of the engine did not load'
+    : d.gpu.kind === 'software'
     ? 'the only WebGPU adapter is a software one (slower than the CPU)'
     : 'no WebGPU adapter';
   const c = usableCores(d);
@@ -147,7 +153,8 @@ export const deviceHints = (d: DeviceProfile, page?: PageGpu | null): string[] =
   if (d.memoryGB !== null && d.memoryGB <= 2) out.push(`This device reports about ${d.memoryGB} GB of memory: very large systems may not fit.`);
   if (d.gpu.kind === 'software') out.push('WebGPU is software-only here (SwiftShader); the CPU engine is faster, so Auto uses it.');
   const linuxHow = `start Chrome from a terminal, with no other Chrome window open: google-chrome ${LINUX_GPU_OPTIONS} (this works without a display too, and the GPU needs its Vulkan driver)`;
-  if (d.gpu.kind !== 'hardware' && page?.renderer && !softwareRenderer(page.renderer)) {
+  if (d.gpuNotLoaded) out.push('Whether the engine can use a GPU here is not known: its WebGPU part did not load. Check the internet connection, then use Reset session.');
+  else if (d.gpu.kind !== 'hardware' && page?.renderer && !softwareRenderer(page.renderer)) {
     const name = gpuName(page.renderer);
     out.push(`This computer has a GPU (${name}), but the browser does not offer it to the engine through WebGPU${page.webgpu ? ' (WebGPU is on for the page but gives the engine no hardware adapter)' : ''}, so the engine runs on the CPU. `
       + 'WebGPU is on by default in Chrome and Edge on Windows, macOS and ChromeOS, and in Safari 26. '

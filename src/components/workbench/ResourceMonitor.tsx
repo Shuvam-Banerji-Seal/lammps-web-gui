@@ -59,7 +59,7 @@ const ResourceMonitor: React.FC<{
   const d = ready.device;
   const usable = usableCores(d);
   const gpu = d.gpu.kind === 'hardware' ? `GPU ${d.gpu.name || 'hardware'}${d.gpu.compatibility ? ' (compatibility mode)' : ''}`
-    : d.gpu.kind === 'software' ? 'GPU: software only' : 'no WebGPU';
+    : d.gpuNotLoaded ? 'WebGPU part not loaded' : d.gpu.kind === 'software' ? 'GPU: software only' : 'no WebGPU';
   const chip = `rounded px-1.5 py-0.5 ${ct.chipIdle}`;
   const hints = deviceHints(d, page);
   const sps = perf?.stepsPerSec ?? 0;

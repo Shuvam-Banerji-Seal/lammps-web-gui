@@ -1,3 +1,4 @@
+import { isLoadError } from '../loadFailure';
 import { newAccum, type Pair } from '../force/types';
 import type { NeighList } from '../neighbor';
 import type { TwoPassPair } from './threadedPairs';
@@ -21,8 +22,12 @@ import { fftPassLines } from '../force/fft';
 export interface PairWorkerLike {
   postMessage(msg: unknown): void;
   onmessage: ((ev: MessageEvent) => void) | null;
+  onerror?: ((ev: ErrorEvent) => void) | null;
   terminate(): void;
 }
+
+/** What a worker tells the engine thread: the code of a style or term did not load here, so those calls stay there. */
+export interface PairThreadReport { type: 'not-loaded'; what: string }
 
 export type PairThreadMessage =
   | { type: 'init'; ctl: SharedArrayBuffer; index: number }
@@ -238,7 +243,7 @@ export const sameShape = (orig: object, copy: object, depth = 0): boolean => {
 
 /** One worker's side of the protocol, also run in-process by tests. */
 export class PairThreadWorker {
-  constructor(private readonly factories: PairFactories | PairLoader) {}
+  constructor(private readonly factories: PairFactories | PairLoader, private readonly report?: (r: PairThreadReport) => void) {}
   /** per pair slot: the last 'pair' message (a slower load of an older style must not replace a newer one) */
   private readonly pairGens = new Map<number, number>();
 
@@ -279,13 +284,18 @@ export class PairThreadWorker {
   private bw: BondedWorker | null = null;
   private bq: BondedMessage[] | null = null;
 
+  private notLoaded(what: string, e: unknown): void {
+    if (isLoadError(e)) this.report?.({ type: 'not-loaded', what });
+  }
+
   handle(m: PairThreadMessage): void {
     if (m.type === 'bonded') {
       if (this.bw) this.bw.handle(m);
       else if (this.bq) this.bq.push(m);
       else {
         this.bq = [m];
-        void import('./bondedThreads').then((b) => { this.bw = new b.BondedWorker(); for (const q of this.bq!) this.bw.handle(q); this.bq = null; });
+        void import('./bondedThreads').then((b) => { this.bw = new b.BondedWorker(); for (const q of this.bq!) this.bw.handle(q); this.bq = null; })
+          .catch((e: unknown) => this.notLoaded('the bonded terms', e));
       }
       return;
     }
@@ -359,7 +369,7 @@ export class PairThreadWorker {
       this.pairs.set(slot, null);
       const f = this.factories;
       if (typeof f !== 'function') { ready(pairFromFields(m.name, m.fields, f)); return; }
-      f(m.name, m.url).then((make) => ready(make ? pairFromFactory(make, m.fields) : null), () => ready(null));
+      f(m.name, m.url).then((make) => ready(make ? pairFromFactory(make, m.fields) : null), (e: unknown) => { ready(null); this.notLoaded(`pair style ${m.name}`, e); });
       return;
     }
     const ctl = this.ctl!;

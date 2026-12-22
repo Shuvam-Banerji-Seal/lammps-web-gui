@@ -8,7 +8,7 @@ import { measureCores } from './coreProbe';
 import type { ForceBackend } from './types';
 import type { BackendChoice, FromEngine, ToEngine } from './protocol';
 import { normalizeFileName } from './fileName';
-import { EngineLoadError } from './loadFailure';
+import { EngineLoadError, isLoadError } from './loadFailure';
 
 /**
  * The engine side of the notebook protocol, independent of where it runs:
@@ -27,6 +27,8 @@ const reportedCores = (): number => {
  * more than the cores only shares one, so the user's own choice stands.
  */
 const MAX_THREADS = 64;
+
+const GPU_NOT_LOADED = 'the WebGPU part of the engine could not be loaded, so this session runs on the CPU; Reset session loads it again';
 
 const hasWorkers = (): boolean => typeof Worker !== 'undefined';
 
@@ -107,16 +109,33 @@ export class EngineHost {
     // threads need (nested) Web Workers; with shared memory (a cross-origin isolated page) the
     // general engine runs its pair term on them, otherwise only plain lj/cut runs threaded
     if (t <= 1 || !hasWorkers()) return new CpuForceBackend();
-    return sharedThreadsAvailable() ? new SharedThreadsBackend(t) : new ParallelCpuForceBackend(t);
+    const backend = sharedThreadsAvailable() ? new SharedThreadsBackend(t) : new ParallelCpuForceBackend(t);
+    this.watchThreads(backend, backend instanceof SharedThreadsBackend ? backend.pairThreads : backend);
+    return backend;
   }
 
-  private async makeBackend(choice: BackendChoice, threads: number): Promise<{ backend: ForceBackend; note?: string }> {
+  /** The session goes on when a file of the threads does not load, with the same results and more slowly: the notebook shows it. */
+  private watchThreads(backend: ForceBackend, threads: { onLost: ((what: string | null) => void) | null }): void {
+    threads.onLost = (what) => {
+      if (this.backend !== backend) return;
+      const all = what === null;
+      const slow = !all ? `one CPU thread computes ${what}` : backend.kind === 'cpu' ? 'the engine uses one CPU thread' : 'runs that the GPU cannot take use one CPU thread';
+      const note = `${slow}, because the files of the other threads could not be loaded; Reset session loads them again`;
+      if (all) this.threadsInUse = 1;
+      const label = all && backend.kind === 'cpu' ? 'CPU · fp64 · 1 thread' : backend.label;
+      const auto = this.plan && all ? { ...this.plan, threads: 1, why: note } : this.plan;
+      this.post({ type: 'threads', backend: label, threads: this.threadsInUse, note, ...(auto ? { auto } : {}) });
+    };
+  }
+
+  private async makeBackend(choice: BackendChoice, threads: number): Promise<{ backend: ForceBackend; note?: string; gpuMissing?: boolean }> {
     const device = await this.profile();
     this.plan = undefined;
     if (choice === 'auto') {
       this.plan = autoPlan(device);
       choice = this.plan.backend;
       if (threads <= 0) threads = this.plan.threads;
+      if (device.gpuNotLoaded) return { backend: this.cpuBackend(threads), note: GPU_NOT_LOADED, gpuMissing: true };
     }
     if (threads <= 0) {
       threads = autoThreads(device);
@@ -136,6 +155,7 @@ export class EngineHost {
             : 'no WebGPU adapter in this browser; using the CPU',
         };
       } catch (e) {
+        if (isLoadError(e)) return { backend: this.cpuBackend(threads), note: GPU_NOT_LOADED, gpuMissing: true };
         const why = e instanceof Error ? e.message : String(e);
         return { backend: this.cpuBackend(threads), note: `WebGPU failed to start (${why}); using the CPU` };
       }
@@ -154,15 +174,16 @@ export class EngineHost {
     const pairThreads = new SharedPairThreads(t);
     this.threadsInUse = t;
     const dispose = gpu.dispose.bind(gpu);
+    this.watchThreads(gpu, pairThreads);
     return Object.assign(gpu, { pairThreads, dispose: () => { pairThreads.dispose(); dispose(); } });
   }
 
-  private ready(backend: ForceBackend, note?: string): void {
+  private ready(backend: ForceBackend, note?: string, notLoaded?: 'start' | 'command'): void {
     const webgpuAvailable = typeof navigator !== 'undefined' && 'gpu' in navigator;
     this.post({
       type: 'ready', backend: backend.label, kind: backend.kind, webgpuAvailable, cores: this.cores(), note,
       device: this.device!, auto: this.plan, threads: this.threadsInUse, partitions: this.session?.partitions ?? 1,
-      commands: [...SUPPORTED_COMMANDS], styles: styleNames(),
+      commands: [...SUPPORTED_COMMANDS], styles: styleNames(), ...(notLoaded ? { notLoaded } : {}),
     });
   }
 
@@ -170,7 +191,7 @@ export class EngineHost {
     this.backend?.dispose();
     this.frameEvery = frameEvery;
     this.frameVelocities = frameVelocities;
-    const { backend, note } = await this.makeBackend(choice, threads);
+    const { backend, note, gpuMissing } = await this.makeBackend(choice, threads);
     this.backend = backend;
     this.session = new Session({
       emit: (event) => {
@@ -190,17 +211,17 @@ export class EngineHost {
     this.session.setFrameVelocities(this.frameVelocities);
     this.session.recordPartitionOutput = partitionOutput;
     for (const [name, text] of this.files) this.session.addFile(name, text);
-    this.ready(backend, note);
+    this.ready(backend, note, gpuMissing ? 'start' : undefined);
   }
 
   private async switchBackend(choice: BackendChoice, threads: number): Promise<void> {
     if (!this.session) return this.reset(choice, threads, this.frameEvery, this.frameVelocities);
-    const { backend, note } = await this.makeBackend(choice, threads);
+    const { backend, note, gpuMissing } = await this.makeBackend(choice, threads);
     const old = this.backend;
     this.backend = backend;
     this.session.setBackend(backend);
     old?.dispose();
-    this.ready(backend, note);
+    this.ready(backend, note, gpuMissing ? 'command' : undefined);
   }
 
   private async exec(id: number, text: string, firstLine: number, nth: number): Promise<void> {

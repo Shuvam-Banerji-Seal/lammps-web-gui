@@ -13,8 +13,14 @@ export class EngineLoadError extends Error {
   }
 }
 
+/** Waits (ms) before the second and the third try of a worker whose files did not load. */
+export const RETRY_AFTER: readonly number[] = [500, 2000];
+
 /** Chrome: "Failed to fetch dynamically imported module: <url>", Firefox: "error loading dynamically imported module: <url>", Safari: "Importing a module script failed." */
 const IMPORT_FAILED = /dynamically imported module|importing a module script failed/i;
+
+/** The browser could not load a file (and not: the file ran and failed). */
+export const isLoadError = (e: unknown): boolean => asLoadError(e) instanceof EngineLoadError;
 
 /** An import's failure as an EngineLoadError; any other error unchanged. */
 export const asLoadError = (e: unknown): unknown => {

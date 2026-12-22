@@ -1,5 +1,6 @@
 import type { BackendChoice, FromEngine, ToEngine } from './protocol';
 import type { EngineEvent } from './types';
+import { RETRY_AFTER } from './loadFailure';
 
 /**
  * UI side of the notebook engine. Runs the engine in a Web Worker when
@@ -16,9 +17,6 @@ export interface ExecResult { ok: boolean; cancelled: boolean }
 
 type Ready = Extract<FromEngine, { type: 'ready' }>;
 
-/** Waits before the second and the third worker, when the engine's files do not load (ms). */
-const RETRY_AFTER = [500, 2000];
-
 const NOT_STARTED = 'The engine could not be loaded. Check the internet connection, then run the cell again. '
   + 'If that does not help, reload the page: the site may have been updated while it was open.';
 
@@ -31,8 +29,9 @@ export class EngineClient {
   private readyWaiters: { resolve: (info: Ready) => void; reject: (e: Error) => void }[] = [];
   /** Where the engine runs, for display. */
   readonly onMainThread: boolean;
-  /** Hears every session that starts, also one that a new worker started without a call of reset. */
+  /** Hears every session that starts, also one that a new worker started without a call of reset, and a change of its threads. */
   onReady: ((info: Ready) => void) | null = null;
+  private lastReady: Ready | null = null;
 
   // What a new worker needs to take over from one whose files did not load
   private session: Extract<ToEngine, { type: 'reset' }> | null = null;
@@ -109,7 +108,7 @@ export class EngineClient {
   private send(msg: ToEngine): void {
     if (this.host) { void this.host.then((h) => h.handle(msg)); return; }
     if (this.closed) throw new Error('the engine was closed');
-    if (msg.type === 'reset') this.session = msg;
+    if (msg.type === 'reset') { this.session = msg; if (this.retry === null) this.failures = 0; }
     else if (msg.type === 'backend') this.session = { type: 'reset', frameEvery: 0, ...this.session, backend: msg.backend, threads: msg.threads };
     else if (msg.type === 'file') { if (msg.text === null) this.files.delete(msg.name); else this.files.set(msg.name, msg.text); }
     if (this.worker && !(this.worn && msg.type === 'reset')) { this.worker.postMessage(msg); return; }
@@ -119,7 +118,18 @@ export class EngineClient {
   }
 
   private receive(msg: FromEngine): void {
+    if (msg.type === 'threads') {
+      this.worn = true;
+      if (!this.lastReady) return;
+      this.lastReady = { ...this.lastReady, backend: msg.backend, threads: msg.threads, auto: msg.auto, note: msg.note };
+      this.onReady?.(this.lastReady);
+      return;
+    }
     if (msg.type === 'ready') {
+      if (msg.notLoaded) this.worn = true;
+      // the session is new and nothing has run in it: a new worker can ask for the WebGPU file again
+      if (msg.notLoaded === 'start' && this.startAgain()) return;
+      this.lastReady = msg;
       const waiters = this.readyWaiters;
       this.readyWaiters = [];
       waiters.forEach((w) => w.resolve(msg));

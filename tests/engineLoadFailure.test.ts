@@ -178,6 +178,57 @@ describe('the client', () => {
     expect(FakeWorker.all).toHaveLength(1);
   });
 
+  it('asks a new worker for the WebGPU file, then takes the CPU and says so; the next reset tries again', async () => {
+    const client = new EngineClient(), seen: string[] = [];
+    client.onReady = (i) => seen.push(`${i.backend}: ${i.note}`);
+    const reset = client.reset('auto'), onCpu = { type: 'ready', backend: 'CPU', note: 'no WebGPU file', notLoaded: 'start' };
+    for (const wait of [500, 2000]) { FakeWorker.last.say(onCpu); expect(seen).toEqual([]); vi.advanceTimersByTime(wait); }
+    FakeWorker.last.say(onCpu);
+    expect(await reset).toMatchObject({ backend: 'CPU' });
+    expect(seen).toEqual(['CPU: no WebGPU file']);
+    expect(FakeWorker.all).toHaveLength(3);
+    void client.reset('auto');
+    expect(FakeWorker.all).toHaveLength(4);
+    FakeWorker.last.say(onCpu); // the count starts over with the user's reset
+    vi.advanceTimersByTime(500);
+    expect(FakeWorker.all).toHaveLength(5);
+  });
+
+  it('keeps a session that switched to a GPU whose file is missing', async () => {
+    const client = new EngineClient();
+    void client.reset('cpu'); FakeWorker.last.say(ready);
+    const switched = client.setBackend('webgpu');
+    FakeWorker.last.say({ ...ready, notLoaded: 'command' });
+    await switched;
+    vi.advanceTimersByTime(5000);
+    expect(FakeWorker.all).toHaveLength(1);
+    void client.reset('webgpu');
+    expect(FakeWorker.all).toHaveLength(2);
+  });
+
+  it('does not start workers for ever when each one is ready and then misses the first cell\'s files', async () => {
+    const client = new EngineClient(), { handlers } = listen();
+    void client.reset('auto');
+    const cell = client.exec('units lj', 1, handlers);
+    for (let k = 0; k < 10; k++) {
+      FakeWorker.last.say(ready);
+      FakeWorker.last.say({ type: 'finished', id: 1, ok: false, cancelled: false, reason: 'no libm', notLoaded: 'start' });
+      vi.advanceTimersByTime(3000);
+    }
+    expect(await cell).toEqual({ ok: false, cancelled: false });
+    expect(FakeWorker.all).toHaveLength(3);
+  });
+
+  it('passes on that the threads are gone, and gives the next session a new worker', () => {
+    const client = new EngineClient(), seen: unknown[] = [];
+    client.onReady = (i) => seen.push([i.backend, i.threads, i.note, i.cores]);
+    void client.reset('cpu'); FakeWorker.last.say({ type: 'ready', backend: 'CPU 8', threads: 8, cores: 24 });
+    FakeWorker.last.say({ type: 'threads', backend: 'CPU 1', threads: 1, note: 'why' });
+    expect(seen).toEqual([['CPU 8', 8, undefined, 24], ['CPU 1', 1, 'why', 24]]);
+    void client.reset('cpu');
+    expect(FakeWorker.all).toHaveLength(2);
+  });
+
   it('leaves a running engine alone when a script error reaches the page', () => {
     const client = new EngineClient();
     void client.reset('auto'); FakeWorker.last.say(ready);

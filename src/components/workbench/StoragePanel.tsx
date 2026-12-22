@@ -116,6 +116,7 @@ const StoragePanel: React.FC<StoragePanelProps> = ({
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -145,9 +146,22 @@ const StoragePanel: React.FC<StoragePanelProps> = ({
     void refresh();
     closeRef.current?.focus();
     const onChange = () => void refresh();
+    // ARIA APG modal dialog, as the About dialog in App.tsx: focus moves in on open, Escape closes, Tab stays inside,
+    // and App returns focus to the drive button on close. The backdrop keeps the page behind from taking clicks.
     const onKey = (e: KeyboardEvent) => {
-      // an Escape another dialog already handled (About, opened over the drawer) closes only that dialog
-      if (e.key === 'Escape' && !e.defaultPrevented) onCloseRef.current();
+      // an Escape or Tab another dialog already handled (About, opened over the drawer) belongs to that dialog
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') { onCloseRef.current(); return; }
+      const panel = panelRef.current;
+      if (e.key !== 'Tab' || !panel || !(e.target instanceof Node) || !panel.contains(e.target)) return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((el) => !el.classList.contains('hidden'));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener(FILESTORE_EVENT, onChange);
     window.addEventListener('keydown', onKey);
@@ -245,8 +259,20 @@ const StoragePanel: React.FC<StoragePanelProps> = ({
   const total = totalBytes(files);
 
   return (
+    <>
     <div
+      data-testid="storage-backdrop"
+      aria-hidden="true"
+      className="fixed inset-0 z-[64] bg-black/40"
+      onClick={onClose}
+      // a file dropped beside the drawer must not make the browser open it in place of the app
+      onDragOver={(e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; }}
+      onDrop={(e) => e.preventDefault()}
+    />
+    <div
+      ref={panelRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Browser storage"
       className={`fixed bottom-0 right-0 top-0 z-[65] flex w-full min-w-0 flex-col overflow-hidden border-l shadow-xl sm:w-[24rem] ${ct.panel} ${ct.text} ${dragOver ? `ring-2 ring-inset ${ct.focusRing}` : ''}`}
       onDragOver={(e) => {
@@ -424,6 +450,7 @@ const StoragePanel: React.FC<StoragePanelProps> = ({
         </ul>
       </div>
     </div>
+    </>
   );
 };
 

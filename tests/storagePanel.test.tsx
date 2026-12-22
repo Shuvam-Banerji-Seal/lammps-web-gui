@@ -1,7 +1,8 @@
 /**
  * The browser-storage side panel (src/components/workbench/StoragePanel.tsx): listing and search, download,
  * inline delete, the hand-off actions (Notebook, Script Builder, Viewer), adding files by the hidden input,
- * live refresh on FILESTORE_EVENT, Escape, and the pure helpers isLammpsScript / isViewable.
+ * live refresh on FILESTORE_EVENT, Escape, the modal semantics (aria-modal, Tab kept inside, the backdrop), and the
+ * pure helpers isLammpsScript / isViewable.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import React, { act } from 'react';
@@ -308,6 +309,67 @@ describe('StoragePanel', () => {
     expect(pre?.textContent).toContain('units lj');
     await click(Array.from(host.querySelectorAll('button[aria-expanded]')).find((b) => b.textContent === 'lj.gz'));
     expect(host.textContent).toContain('binary (gzip)');
+  });
+
+  it('is a modal dialog: aria-modal, focus on the close button, and the keyboard layers skip it', async () => {
+    await render();
+    const dialog = host.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-label')).toBe('Browser storage');
+    expect(document.activeElement).toBe(buttonNamed(host, 'Close browser storage'));
+    // useKeyboardShortcuts and the Script Builder's Delete key both ignore keys from inside an aria-modal dialog
+    expect(buttonNamed(host, 'Delete in.melt')!.closest('[aria-modal="true"]')).toBe(dialog);
+  });
+
+  it('keeps Tab inside the drawer: past the last control to the first, and Shift+Tab back', async () => {
+    await render();
+    const dialog = host.querySelector('[role="dialog"]') as HTMLElement;
+    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])'))
+      .filter((el) => !el.classList.contains('hidden'));
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    expect(first).toBe(buttonNamed(host, 'Close browser storage'));
+    const tab = (el: HTMLElement, shiftKey: boolean): KeyboardEvent => {
+      const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e;
+    };
+    last.focus();
+    expect(tab(last, false).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(tab(first, true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+    // between the ends Tab is left to the browser
+    const middle = focusable[1];
+    middle.focus();
+    expect(tab(middle, false).defaultPrevented).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves a Tab from another dialog over the drawer to that dialog', async () => {
+    await render();
+    const other = document.createElement('button');
+    document.body.appendChild(other);
+    other.focus();
+    const e = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    other.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
+  it('has a backdrop that closes the drawer on a click and does not let a dropped file open in the tab', async () => {
+    await render();
+    const backdrop = host.querySelector('[data-testid="storage-backdrop"]') as HTMLElement;
+    expect(backdrop.getAttribute('aria-hidden')).toBe('true');
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    await act(async () => {
+      backdrop.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    expect(await store.list()).toHaveLength(3);
+    await click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('closes on Escape and on the close button', async () => {

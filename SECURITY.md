@@ -29,8 +29,15 @@ This project is a fully client-side static site:
 
 - No accounts, no cookies, no analytics, no telemetry.
 - User files are parsed **locally in the browser**; nothing is uploaded.
-- The only runtime network requests are static assets from this repo's own
-  GitHub Pages origin (no third-party CDNs).
+- Runtime network requests go to this repo's own GitHub Pages origin (the app,
+  potentials, example files and notebooks), with these exceptions:
+  - `index.html` loads the Inter and JetBrains Mono fonts from Google Fonts
+    (`fonts.googleapis.com`, `fonts.gstatic.com`).
+  - The MD Notebook engine's `geturl` command fetches the URL a script names,
+    as the LAMMPS command does.
+  - The Native Tests module talks only to a runner on the user's own computer,
+    at an `http://127.0.0.1`, `localhost` or `[::1]` address that the user
+    pairs (`src/nativeBench/runnerClient.ts`).
 
 Of particular interest for reports: XSS via crafted file content rendered into
 the DOM (e.g., through error messages or labels), dependency vulnerabilities

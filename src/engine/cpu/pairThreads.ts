@@ -19,9 +19,13 @@ import { fftPassCount, fftPassLines } from '../force/fft';
  * cut into chunks of about equal work (CHUNKS_PER_THREAD per thread); every thread, the engine thread
  * included, claims chunks from a shared Atomics counter until none are left, each into its own force
  * array, so slow threads take fewer chunks. The engine thread then waits on an Atomics counter and
- * adds the workers' forces, energies and virials. Every
- * other part of the step (neighbor lists, bonded terms, kspace, fixes) stays on the engine thread,
- * so any input whose pair style is in THREADED_PAIRS gets the threads.
+ * adds the workers' forces, energies and virials. An input whose pair style is in THREADED_PAIRS can use
+ * the threads; a call still runs on the engine thread when the system is below minAtoms, per-atom energy or
+ * virial is asked for, the style needs a list the threads do not take, or the workers are still starting
+ * (ThreadSkip below). The same threads also build the half neighbor list (halfList, cpu/neighborKernel.ts),
+ * run PPPM's per-atom loops (and its FFTs on large meshes), and run the bonded styles of cpu/bondedThreads.ts when their term lists are
+ * long enough; the rest of the step (other bonded styles, the kspace solve outside those loops, fixes)
+ * stays on the engine thread.
  *
  * This needs SharedArrayBuffer (a cross-origin isolated page, see src/coi.ts) and Atomics.wait,
  * which browsers allow in workers only: the engine runs in a worker. The pair forces equal the

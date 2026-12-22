@@ -442,6 +442,8 @@ const forces = async (a: Accel, sys: System, step: boolean): Promise<void> => {
   if (!a.offPlane) sys.log('Atoms left the z = 0 plane of this 2d system: the CPU engine computes the forces of such steps');
   a.offPlane = true;
   sys.computeForcesInRun({ step });
+  // as store() does: the output of the step must not evaluate them again, without what the fixes add
+  sys.forcesCurrent();
 };
 
 /** The run loop on an accelerated backend. Returns steps taken. */

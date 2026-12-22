@@ -116,6 +116,8 @@ describe('forces of a run on the GPU', () => {
 mass 1 1.0\nvelocity all create 1.44 87287 loop geom\npair_style lj/cut 2.5\npair_coeff 1 1 1.0 1.0 2.5\nfix 1 all nve\n${extra}thermo 5\nrun 20\n`;
     const { gpu } = await both(script('fix 2 all temp/csld 0.9 0.9 0.2 777\n'));
     expect(gpu.log).toMatch(/left the z = 0 plane/);
+    // fix deposit inserts atoms off the plane, and fix enforce2d changes the forces of those steps
+    expect((await both(readFileSync('tests/oracle/w433deposit_2d_global_local.in', 'utf8'))).gpu.log).toMatch(/left the z = 0 plane/);
     for (const resident of [false, true]) expect((await both(script(''), { resident })).gpu.log).not.toMatch(/z = 0 plane/);
     // a z velocity: the whole-step kernel would move the atoms off the plane without seeing it
     await both(script('set atom 1 vz -0.8\n'), { resident: true });

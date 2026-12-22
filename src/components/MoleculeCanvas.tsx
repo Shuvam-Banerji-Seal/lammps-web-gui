@@ -54,7 +54,7 @@ interface HoverInfo {
  * Scene sizing: prefers the simulation box extent when present (periodic
  * systems often have atoms clustered away from box walls).
  */
-const sceneExtent = (data: MoleculeData): { radius: number; center: THREE.Vector3 } => {
+const sceneExtent = (data: MoleculeData, withBox: boolean): { radius: number; center: THREE.Vector3 } => {
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
@@ -64,7 +64,7 @@ const sceneExtent = (data: MoleculeData): { radius: number; center: THREE.Vector
     minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
   };
 
-  if (data.box) {
+  if (data.box && withBox) {
     // include tilted corners
     const lx = data.box.xhi - data.box.xlo;
     const ly = data.box.yhi - data.box.ylo;
@@ -86,6 +86,12 @@ const sceneExtent = (data: MoleculeData): { radius: number; center: THREE.Vector
     return { radius: 10, center: new THREE.Vector3() };
   }
 
+  if (data.frameByAtoms) {
+    // the scene turns about the structure's centre, not that of the extent: the corner farthest from it sets the radius
+    const c = data.center;
+    const far = new THREE.Vector3(Math.max(c.x - minX, maxX - c.x), Math.max(c.y - minY, maxY - c.y), Math.max(c.z - minZ, maxZ - c.z));
+    return { radius: Math.max(far.length(), 5), center: new THREE.Vector3(c.x, c.y, c.z) };
+  }
   const size = new THREE.Vector3(maxX - minX, maxY - minY, maxZ - minZ);
   const center = new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
   return { radius: Math.max(size.length() / 2, 5), center };
@@ -160,11 +166,12 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
    * each time, which made the camera distance visibly pump. A trajectory's
    * framing should come from its cell, which does not move.
    */
-  const extentKey = data.box
+  const withBox = !data.frameByAtoms || viewConfig.showBox;
+  const extentKey = data.box && withBox
     ? `box:${data.box.xlo},${data.box.xhi},${data.box.ylo},${data.box.yhi},${data.box.zlo},${data.box.zhi}`
     : `atoms:${atoms.length}`;
   const boundingRadius = useMemo(
-    () => sceneExtent(data).radius,
+    () => sceneExtent(data, withBox).radius,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [extentKey],
   );
@@ -292,12 +299,15 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
           radius={boundingRadius}
         />
 
-        <LightingRig
-          preset={config.lightingPreset}
-          shadows={shadowsEnabled}
-          radius={boundingRadius}
-          shadowMapSize={shadowMapSize(quality)}
-        />
+        {/* the lights stand over the up axis: turned with it (y to z) */}
+        <group rotation={config.upAxis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+          <LightingRig
+            preset={config.lightingPreset}
+            shadows={shadowsEnabled}
+            radius={boundingRadius}
+            shadowMapSize={shadowMapSize(quality)}
+          />
+        </group>
 
         <group position={groupPosition}>
           {config.showAxes && <axesHelper args={[boundingRadius * 1.2]} />}
@@ -332,13 +342,14 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
           autoRotate={autoRotate}
           autoRotateSpeed={config.autoRotateSpeed}
           fov={config.fov}
+          up={config.upAxis ?? 'y'}
         />
       </Canvas>
 
       {/* Colour-map legend — DOM overlay */}
       {isContinuous(config.colorBy) && (
         <div
-          className="pointer-events-none absolute bottom-3 left-3 z-10 w-44 rounded-lg border border-gray-600/50 bg-gray-900/80 px-2.5 py-1.5 text-[10px] text-gray-100"
+          className="pointer-events-none absolute bottom-16 left-3 z-10 w-44 rounded-lg border border-gray-600/50 bg-gray-900/80 px-2.5 py-1.5 text-[10px] text-gray-100"
           aria-label="Colour legend"
         >
           <div className="mb-1 font-semibold">{COLOR_BY_LABELS[config.colorBy!]}</div>

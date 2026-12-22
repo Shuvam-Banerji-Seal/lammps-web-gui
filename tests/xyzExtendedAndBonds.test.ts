@@ -15,7 +15,7 @@ const mkAtom = (id: number, type: number, x: number, y: number, z: number): Atom
 
 describe('Domain: bundled demo files', () => {
   it('LJ-melt dump (108 Ar) infers zero bonds — noble gases do not bond', () => {
-    const data = parseDumpFile(readExample('lj-melt.lammpstrj'));
+    const data = parseDumpFile(readFileSync(join(process.cwd(), 'tests/fixtures/viewer/lj-melt.lammpstrj'), 'utf8'));
     expect(data.atoms).toHaveLength(108);
     // Before the noble-gas guard this produced 1554 phantom Ar-Ar "bonds".
     console.log('[domain] lj-melt.lammpstrj bonds:', data.bonds.length);

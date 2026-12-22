@@ -13,7 +13,7 @@ velocities (`id type element x y z ix iy iz vx vy vz`), so the viewer can:
   - compute an EXACT mean-squared displacement from the image flags,
   - draw a speed histogram from the velocities.
 
-Usage:  python3 scripts/generate-lj-demo.py > public/examples/lj-melt.lammpstrj
+Usage:  python3 scripts/generate-lj-demo.py > tests/fixtures/viewer/lj-melt.lammpstrj
 Requires numpy. Deterministic: fixed seed.
 """
 import sys

@@ -1,0 +1,29 @@
+# oracle: fix colvars atom groups defined from files, in units nano (the XYZ files are in Angstrom: angstrom_to_internal
+#   is 0.1): an indexFile with three groups, one listed out of order; rmsd with a refPositionsFile of the group's own
+#   atoms (given in the order of their IDs); orientationAngle and the fit of a distanceZ group with a file of the whole
+#   system (native reads the line of atom N+1 for atom N); atomsOfGroup (native takes atom N+1 for atom N) with an
+#   indexGroup and a range; each under a harmonic restraint; two runs.
+# oracle-inputs: w781cv_files.colvars w781cv_files.ndx w781cv_ring.xyz w781cv_all.xyz
+# oracle-files: fl.colvars.traj fl.colvars.state
+# oracle-compare: thermo=all atoms=all rel=1e-10 filerel=1e-10
+units           nano
+atom_modify     map array
+lattice         fcc 0.526
+region          box block 0 4 0 4 0 4
+create_box      1 box
+create_atoms    1 box
+mass            1 6.633e-5
+velocity        all create 120.0 87287 loop geom
+pair_style      lj/cut 0.85
+pair_coeff      1 1 1.66 0.3405
+neighbor        0.05 bin
+neigh_modify    every 1 delay 0 check yes
+timestep        5e-6
+fix             1 all nve
+fix             2 all colvars w781cv_files.colvars output fl
+fix_modify      2 energy yes
+thermo_style    custom step temp pe etotal press f_2 f_2[1][1] f_2[2][1] f_2[3][1]
+thermo_modify   format float %.15g
+thermo          5
+run             50
+run             30

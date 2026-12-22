@@ -63,7 +63,7 @@ part of the LAMMPS port.
 
 `colvars/` (fix colvars) ports the COLVARS package of LAMMPS. `colvars/fix_colvars.ts` follows
 `src/COLVARS/fix_colvars.cpp` (LAMMPS, GPL-2.0) and stays under GPL-2.0 with the rest of this directory.
-`colvars/module.ts` and `colvars/config.ts` translate the **Colvars library** that LAMMPS bundles in `lib/colvars`
+`colvars/module.ts`, `colvars/config.ts` and `colvars/files.ts` translate the **Colvars library** that LAMMPS bundles in `lib/colvars`
 (Colvars version 2026-07-27 at commit `b332f28`) together with its LAMMPS proxy `src/COLVARS/colvarproxy_lammps.cpp`
 (part of Colvars). Colvars (<https://github.com/Colvars/colvars>; Giacomo Fiorin, Jerome Henin and the Colvars
 developers) is distributed under the **GNU Lesser General Public License, version 3**, so these two files keep that

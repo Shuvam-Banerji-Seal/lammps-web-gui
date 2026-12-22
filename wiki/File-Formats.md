@@ -153,7 +153,9 @@ step). Handled per docs.lammps.org (dump.html, re-verified 2026-09-22):
   respects the right-justified two-letter convention (`"CL  "` starting at
   column 13 is chlorine, `" CA "` is an alpha carbon, `"CA  "` is calcium)
 - Alternate locations: only the first conformer is kept
-- `CONECT` bonds (deduplicated); no bonds are inferred
+- `CONECT` bonds (deduplicated). A PDB file does not list the bonds inside
+  standard residues, so those are found from the distances; atoms with `CONECT`
+  records keep to them
 - `CRYST1` cell lengths → box rendering (the angles are not used: the box is
   drawn as `a × b × c`)
 

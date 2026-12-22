@@ -90,8 +90,8 @@ export const maxBondDistance = (
  * Noble gases (He, Ne, Ar, Kr, Xe, Rn, Og). Closed-shell atoms do not form
  * covalent bonds in any structure this viewer renders — they interact only
  * through dispersion, so the covalent-radius criterion must not be applied
- * to them. Without this guard the bundled LJ-liquid demo (108 Ar atoms,
- * public/examples/lj-melt.lammpstrj) gained ~1554 phantom sticks.
+ * to them. Without this guard a liquid of 108 Ar atoms
+ * (tests/fixtures/viewer/lj-melt.lammpstrj) gained ~1554 phantom sticks.
  */
 const NOBLE_GASES = new Set([2, 10, 18, 36, 54, 86, 118]);
 

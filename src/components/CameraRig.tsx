@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { onCameraCommand, CAMERA_PRESET_DIRECTIONS } from '../services/cameraBus';
+import { onCameraCommand, presetDirection } from '../services/cameraBus';
+import type { UpAxis } from '../types';
 
 interface CameraRigProps {
   /** Radius of the scene bounding sphere (world units) for fit/preset framing. */
@@ -11,7 +12,10 @@ interface CameraRigProps {
   autoRotate: boolean;
   autoRotateSpeed: number;
   fov: number;
+  up: UpAxis;
 }
+
+const Y = new THREE.Vector3(0, 1, 0);
 
 /**
  * Lives inside the Canvas; translates bus commands into camera moves.
@@ -22,10 +26,13 @@ const CameraRig: React.FC<CameraRigProps> = ({
   autoRotate,
   autoRotateSpeed,
   fov,
+  up,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const camera = useThree(s => s.camera);
   const invalidate = useThree(s => s.invalidate);
+  // OrbitControls takes the camera's up vector when it is made (key={up} below), so it is set before that
+  useMemo(() => camera.up.set(0, up === 'z' ? 0 : 1, up === 'z' ? 1 : 0), [camera, up]);
 
   const distanceFor = React.useCallback(
     (direction: THREE.Vector3) => {
@@ -60,8 +67,8 @@ const CameraRig: React.FC<CameraRigProps> = ({
         case 'preset': {
           const dir =
             cmd.type === 'fit'
-              ? new THREE.Vector3(...CAMERA_PRESET_DIRECTIONS.iso)
-              : new THREE.Vector3(...CAMERA_PRESET_DIRECTIONS[cmd.preset]);
+              ? new THREE.Vector3(...presetDirection('iso', up))
+              : new THREE.Vector3(...presetDirection(cmd.preset, up));
           moveCameraTo(dir, distanceFor(dir));
           break;
         }
@@ -91,14 +98,16 @@ const CameraRig: React.FC<CameraRigProps> = ({
           // Rotate around the target via spherical coords (no private APIs)
           const controls = controlsRef.current;
           const offset = camera.position.clone().sub(controls.target);
-          const spherical = new THREE.Spherical().setFromVector3(offset);
+          // (three.js spherical coordinates have y up)
+          const toY = new THREE.Quaternion().setFromUnitVectors(camera.up, Y);
+          const spherical = new THREE.Spherical().setFromVector3(offset.applyQuaternion(toY));
           spherical.theta -= cmd.dx;
           spherical.phi = THREE.MathUtils.clamp(
             spherical.phi - cmd.dy,
             0.02,
             Math.PI - 0.02
           );
-          const rotated = new THREE.Vector3().setFromSpherical(spherical);
+          const rotated = new THREE.Vector3().setFromSpherical(spherical).applyQuaternion(toY.invert());
           camera.position.copy(controls.target).add(rotated);
           controls.update();
           invalidate();
@@ -107,7 +116,18 @@ const CameraRig: React.FC<CameraRigProps> = ({
       }
     });
     return off;
-  }, [camera, boundingRadius, distanceFor, invalidate]);
+  }, [camera, boundingRadius, distanceFor, invalidate, up]);
+
+  // Another up axis: the same view of the turned scene
+  const lastUp = useRef(up);
+  useEffect(() => {
+    if (lastUp.current === up) return;
+    lastUp.current = up;
+    const { x, y, z } = camera.position;
+    if (up === 'z') camera.position.set(x, -z, y); else camera.position.set(x, z, -y);
+    controlsRef.current?.update();
+    invalidate();
+  }, [up, camera, invalidate]);
 
   // Re-frame when the molecule changes size drastically
   useEffect(() => {
@@ -129,6 +149,7 @@ const CameraRig: React.FC<CameraRigProps> = ({
 
   return (
     <OrbitControls
+      key={up}
       ref={controlsRef}
       makeDefault
       enableDamping

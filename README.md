@@ -168,8 +168,10 @@ reopen the module you used last), and a `?module=` link opens a module directly:
 2. **Build a script:** load a starter template in the Script Builder, or import an existing `in.*` file, and send it to
    the notebook with **Run in Notebook**.
 3. **View a structure:** drag a LAMMPS data or dump file, `.xyz`, `.pdb` or `.cif` onto the
-   [Structure Viewer](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer), or try its bundled examples
-   (C60, benzene, NaCl, α-quartz, urea, ice Ih, water, an LJ melt dump and two large stress-test systems).
+   [Structure Viewer](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer), or pick one from its
+   example gallery: simulations that play ([a crack](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer&example=crack), [pouring grains](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer&example=pour), micelles, melting gold),
+   biomolecules ([DNA](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer&example=dna), myoglobin, [rhodopsin in its membrane](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer&example=rhodopsin)) and materials
+   ([a nanotube peapod](https://shuvam-banerji-seal.github.io/lammps-web-gui/?module=viewer&example=peapod), twisted graphene, a metal-organic framework, quartz, ice).
 
 Your files never leave your machine — parsing and simulation happen locally in the browser. Readers without
 JavaScript, and search engines, get static pages: [run LAMMPS online](https://shuvam-banerji-seal.github.io/lammps-web-gui/run-lammps-online/),

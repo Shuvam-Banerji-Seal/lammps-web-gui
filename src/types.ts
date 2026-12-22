@@ -62,6 +62,11 @@ export interface MoleculeData {
   box?: BoxBounds;
   /** True when `bonds` were guessed from distances by the parser (CIF, XYZ, dump), not read from the file. */
   bondsInferred?: boolean;
+  /**
+   * The view frames the atoms and not the box: a PDB entry lies anywhere in its crystal cell (CRYST1), which only shows
+   * when the box does.
+   */
+  frameByAtoms?: boolean;
   /** All frames of a trajectory (XYZ). Absent/length-1 for static structures. */
   frames?: TrajectoryFrame[];
 }
@@ -105,6 +110,8 @@ export type VisualizationMode =
 export type FileFormat = 'lammps' | 'xyz' | 'pdb' | 'cif' | 'lammpsdump';
 
 export type LightingPreset = 'studio' | 'lab' | 'outdoor' | 'space' | 'soft';
+
+export type UpAxis = 'y' | 'z';
 
 export type CameraPreset = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'iso';
 
@@ -154,6 +161,8 @@ export interface VisualizationConfig {
   bondColor?: string;
   /** Simulation box edge colour. */
   boxColor?: string;
+  /** The axis that points up on screen: y (default), or z as LAMMPS has it for gravity, slabs and membranes. */
+  upAxis?: UpAxis;
   /** Radius multiplier per atom type (1 when absent). */
   typeRadii?: Record<number, number>;
   /**

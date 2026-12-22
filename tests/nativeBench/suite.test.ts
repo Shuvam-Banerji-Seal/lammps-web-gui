@@ -167,10 +167,10 @@ describe('the suite in native-bench/cases', () => {
   const suite: BenchCase[] = loadSuiteFromDisk();
 
   it('has the cases the module promises, with unique ids', () => {
-    expect(suite.length).toBeGreaterThanOrEqual(70);
+    expect(suite.length).toBeGreaterThanOrEqual(660);
     expect(new Set(suite.map((c) => c.id)).size).toBe(suite.length);
     const cats = new Set(suite.map((c) => c.category));
-    for (const k of ['units', 'pair', 'manybody', 'bonded', 'kspace', 'fix', 'compute', 'region', 'minimize', 'io', 'flags']) expect(cats).toContain(k);
+    for (const k of ['units', 'pair', 'manybody', 'bonded', 'kspace', 'fix', 'compute', 'region', 'minimize', 'io', 'flags', 'commands', 'atom']) expect(cats).toContain(k);
   });
 
   it.each(loadSuiteFromDisk().map((c) => [c.id, c] as const))('%s is well formed', (_id, c) => {

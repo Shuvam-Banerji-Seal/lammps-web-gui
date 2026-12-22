@@ -47,9 +47,10 @@ describe('removed LAMMPS styles and commands', () => {
 });
 
 describe('renamed commands run under their new name', () => {
+  // reset_atoms initializes the system as a run does (native lmp->init()), so these set the mass first
   it('reset_atom_ids and reset_ids run reset_atoms id after a warning', async () => {
     for (const cmd of ['reset_atom_ids', 'reset_ids']) {
-      const { error, warnings, session } = await run(`create_atoms 1 single 3 3 3\ncreate_atoms 1 single 1 1 1\ndelete_atoms group all\ncreate_atoms 1 single 2 2 2\ncreate_atoms 1 single 1 1 1\n${cmd}`);
+      const { error, warnings, session } = await run(`mass 1 1.0\ncreate_atoms 1 single 3 3 3\ncreate_atoms 1 single 1 1 1\ndelete_atoms group all\ncreate_atoms 1 single 2 2 2\ncreate_atoms 1 single 1 1 1\n${cmd}`);
       expect(error).toBe('');
       expect(warnings.join('\n')).toContain(`'${cmd}' has been renamed to 'reset_atoms id'. Please update your input.`);
       expect(Array.from(session.sys.state.id.subarray(0, session.sys.state.n)).sort()).toEqual([1, 2]);
@@ -57,7 +58,7 @@ describe('renamed commands run under their new name', () => {
   });
 
   it('reset_mol_ids runs reset_atoms mol', async () => {
-    const { error, warnings } = await run('create_atoms 1 single 1 1 1\nreset_mol_ids all');
+    const { error, warnings } = await run('mass 1 1.0\ncreate_atoms 1 single 1 1 1\nreset_mol_ids all');
     expect(error).toBe('');
     expect(warnings.join('\n')).toContain("'reset_mol_ids' has been renamed to 'reset_atoms mol'.");
   });

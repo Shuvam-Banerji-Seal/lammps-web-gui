@@ -17,7 +17,7 @@ native-bench/
     suite.mjs                 case headers, variants, tolerance profiles, the run plan
     parse.mjs                 log, dump and data-file parsers and the comparison
     files.mjs                 reads the case folder; the suite hash
-  cases/<category>/<name>.in  the test inputs (70 cases, 11 categories)
+  cases/<category>/<name>.in  the test inputs (660 cases, 13 categories)
 ```
 
 ## Quick start
@@ -131,19 +131,39 @@ the random streams differ between builds.
 
 ## What the suite covers
 
-| Category | Cases |
-| --- | --- |
-| pair | lj/cut (shifted, tail), lj96, lj/smooth/linear, morse, born, buck, gauss, soft, yukawa, table, coul/cut, coul/dsf, coul/wolf, hybrid/overlay |
-| manybody | EAM alloy (CuNi), Stillinger-Weber and Tersoff silicon |
-| bonded | harmonic bond, angle, dihedral and improper; morse bond, cosine/squared angle, OPLS dihedral, cvff improper; cosine angle, multi/harmonic dihedral |
-| kspace | ewald, pppm (fixed grid and accuracy target), pppm with slab correction |
-| fix | nve, nvt and npt (Nosé-Hoover), temp/berendsen and press/berendsen, temp/rescale, langevin (statistical), deform, momentum and recenter, setforce, addforce and aveforce, spring tether and spring/self, wall/lj93, shake (water), rigid bodies, ave/time to a file |
-| compute | com, gyration, temp/partial, temp/com and group functions; per-atom pe, ke, stress and coord/atom with reduce; rdf, msd and vacf |
-| minimize | cg, sd, fire, box relaxation |
-| region | triclinic prism box; create_atoms in sphere, cylinder, union and intersect regions; delete_atoms overlap |
-| units | lj (3d melt and 2d with enforce2d), real, metal (EAM copper), si, cgs |
-| io | read_data of a molecular data file, write_data and read_data, restart round trip, dump custom, atom and xyz |
-| flags | `-in`, `-var`, `-log none`, `-screen none` and file, `-echo both`, `-nocite`, `-nonbuf`, `-skiprun`, `-suffix`/`-package omp`, `-kokkos off`, `-partition 2x1`, `-restart2data`, input on stdin |
+The suite has 660 cases. The first 70 were written for this module; the other 590 come from the
+repository's native-parity oracle cases (`tests/oracle/`), one case per pair, bond, angle,
+dihedral, improper, kspace, fix, compute, region, atom and minimize style or command that the
+browser engine supports and the original 70 did not touch. Each converted case says which
+oracle input it came from. Every case was run on native LAMMPS b332f28 (serial, MPI ×2, MPI ×4,
+OPENMP ×2, MPI ×2 + OMP ×2, OPT) and on the browser engine; the serial run of every case matches
+the browser engine within the case's own tolerance.
+
+| Category | Cases | Covers |
+| --- | --- | --- |
+| pair | 203 | lj/cut family (shifted, tail, coul cut/long/msm/dsf/wolf, dipole, dielectric, tip4p, soft), born, buck, morse, yukawa, table, gauss, soft, colloid, gayberne, resquared, granular (hooke, hertz, granular, superellipsoid), dpd, sph, rheo, peri, spin, body, lubricate, brownian, hybrid, and the other supported pair styles |
+| fix | 197 | integrators (nve variants, nh family, rigid and rigid/small, uef, baoab), thermostats and barostats, constraints (shake, rattle, setforce, spring, restrain), walls, deposit, gcmc, widom, bond/react, ttm, ave/* to files, polarize, qeq, and the other supported fixes |
+| compute | 80 | per-atom, local, chunk and global computes, with reduce |
+| bonded | 62 | bond, angle, dihedral and improper styles, including table, hybrid, special and lepton |
+| manybody | 47 | eam, meam, tersoff, sw, bop, reaxff, pod, airebo, drip and the other manybody styles |
+| io | 14 | read_data, write_data, restart round trip, dump custom, atom, xyz, extxyz, yaml (orthogonal and triclinic), vtk |
+| flags | 13 | `-in`, `-var`, `-log none`, `-screen none` and file, `-echo both`, `-nocite`, `-nonbuf`, `-skiprun`, `-suffix`/`-package omp`, `-kokkos off`, `-partition 2x1`, `-restart2data`, input on stdin |
+| kspace | 13 | ewald, pppm (fixed grid, accuracy target, slab, disp, dipole, stagger, tip4p), msm |
+| commands | 11 | balance, comm_style, rerun, reset_atoms, uncompute and other general commands |
+| minimize | 9 | cg, sd, fire, box relaxation, spin minimizers |
+| units | 6 | lj (3d and 2d), real, metal, si, cgs |
+| region | 4 | triclinic prism box, create_atoms in regions, delete_atoms overlap |
+| atom | 1 | atom_style template |
+
+Some native accelerator runs do not reproduce native serial for a case: a run that stops with
+an error (an OPENMP style that refuses the setup, an ML-POD compute that refuses MPI, a SPIN
+sectoring error), a run that times out, or a run that drifts beyond the reordered tolerances
+(MPI decomposition changes the order of random numbers or of atom insertion). Those variants are
+listed in the case's `# bench-skip-variants:` line, and `# bench-skip-reason:` says what native
+LAMMPS did. They are not differences of the browser engine.
+
+The site loads the suite as `native-bench/suite.json`, now about 450 KB gzipped (it holds the
+inputs and data files of every case); it is fetched only when the Native Tests tab opens.
 
 Run `npm run bench -- list` for every case with its title.
 

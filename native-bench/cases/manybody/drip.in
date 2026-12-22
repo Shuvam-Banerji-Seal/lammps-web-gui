@@ -1,0 +1,26 @@
+# bench: pair_style hybrid/overlay drip rebo - the examples' multilayer graphene (data.C: 400 C atoms, boundary p p s), 10 NVE steps from 300 K instead of the example's minimization; compute pair c_0 (drip) and c_1 (rebo)
+# bench-packages: INTERLAYER MANYBODY MOLECULE
+# bench-styles: pair:drip pair:hybrid/overlay pair:rebo fix:nve compute:pair atom:molecular
+# bench-inputs: w102il_drip_c.data
+# bench-potentials: C.drip CH.rebo
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: omp2 mpi2-omp2
+# bench-skip-reason: Measured with native LAMMPS b332f28: the omp2 run crashes with a segmentation fault; the mpi2-omp2 run crashes with a segmentation fault.
+# From the repository's native-parity case tests/oracle/w102il_drip_c.in.
+units           metal
+atom_style      molecular
+boundary        p p s
+read_data       w102il_drip_c.data
+pair_style      hybrid/overlay drip rebo
+pair_coeff      * * drip C.drip C
+pair_coeff      * * rebo CH.rebo C
+compute         0 all pair drip
+compute         1 all pair rebo
+thermo_style    custom step pe etotal press c_0 c_1
+thermo_modify   format float %.15g
+thermo          5
+run             0
+velocity        all create 300.0 12345 dist gaussian mom yes rot yes
+fix             1 all nve
+timestep        1e-3
+run             10

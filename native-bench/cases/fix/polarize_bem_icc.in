@@ -1,0 +1,27 @@
+# bench: atom_style dielectric, pair lj/cut/coul/cut/dielectric, fix polarize/bem/icc (nopbc sphere, run 0, examples/PACKAGES/dielectric in.nopbc.icc)
+# bench-packages: DIELECTRIC
+# bench-styles: pair:lj/cut/coul/cut/dielectric fix:nve fix:polarize/bem/icc atom:dielectric
+# bench-inputs: w71diel_sphere.data
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-12
+# bench-skip-variants: omp2 mpi2-omp2
+# bench-skip-reason: Measured with native LAMMPS b332f28: the omp2, mpi2-omp2 runs drift from the native serial run beyond the tolerances (thermo: 2 values differ beyond rel 1e-7, abs 1e-9).
+# From the repository's native-parity case tests/oracle/w71diel_nopbc_icc.in.
+newton off
+units       lj
+atom_style  dielectric
+atom_modify map array
+dimension   3
+boundary    f f f
+read_data   w71diel_sphere.data
+group interface type 1
+group ions type 2 3
+pair_style      lj/cut/coul/cut/dielectric 1.122 20.0
+pair_coeff      * * 1.0 1.0
+pair_coeff      1 1 0.0 1.0
+neigh_modify    one 5000
+fix             1 ions nve
+fix             3 interface polarize/bem/icc 1 1.0e-4
+thermo          1000
+thermo_style    custom step evdwl ecoul elong epair
+thermo_modify   flush yes format float %.15g
+run             0

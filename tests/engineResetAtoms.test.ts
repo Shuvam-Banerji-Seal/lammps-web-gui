@@ -98,3 +98,42 @@ describe('reset_atoms: refusals', () => {
     expect(await runScript('delete_bonds all bond 1\nreset_atoms mol all')).toMatch(/bonds of type -1/);
   });
 });
+
+/*
+ * Every form of reset_atoms initializes the whole system first, as a run does (lmp->init() in
+ * src/reset_atoms_id.cpp, _image.cpp and _mol.cpp at b332f28), so an unset mass or pair coefficient stops it.
+ * Measured with native LAMMPS b332f28 on these inputs: reset_atoms id sort yes, reset_atoms image all and
+ * reset_atoms mol nogroup each stop with Not all per-type masses are set. Type 1 is missing. (the mol form before
+ * it looks up its group), and reset_atoms id after pair_style lj/cut 2.5 with masses but no pair_coeff stops with
+ * All pair coeffs are not set. Status: Pair style not yet initialized.
+ */
+const LATTICE = 'units lj\natom_style bond\nlattice fcc 0.8442\nregion box block 0 2 0 2 0 2\n'
+  + 'create_box 1 box bond/types 1 extra/bond/per/atom 1\ncreate_atoms 1 box\n';
+
+const runLattice = async (script: string) => {
+  const events: EngineEvent[] = [];
+  const session = new Session({ emit: (e) => events.push(e), writeFile: () => {} });
+  try {
+    await session.execute(`${LATTICE}${script}\n`);
+  } catch {
+    // reported as an error event below
+  }
+  const err = events.find((e) => e.kind === 'error');
+  return err && 'message' in err ? String(err.message) : '';
+};
+
+describe('reset_atoms: the system init of native lmp->init()', () => {
+  it('stops on a missing per-type mass in every form', async () => {
+    for (const cmd of ['reset_atoms id sort yes', 'reset_atoms id', 'reset_atoms image all', 'reset_atoms mol nogroup']) {
+      expect(await runLattice(cmd), cmd).toContain('Not all per-type masses are set. Type 1 is missing.');
+    }
+  });
+
+  it('stops on a pair style without coefficients', async () => {
+    expect(await runLattice('mass 1 1.0\npair_style lj/cut 2.5\nreset_atoms id')).toContain('All pair coeffs are not set');
+  });
+
+  it('runs once the masses and pair coefficients are set', async () => {
+    expect(await runLattice('mass 1 1.0\npair_style lj/cut 2.5\npair_coeff 1 1 1.0 1.0\nreset_atoms id sort yes\nreset_atoms image all\nreset_atoms mol all\nrun 0')).toBe('');
+  });
+});

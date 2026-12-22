@@ -1,0 +1,33 @@
+# bench: pair_style list (docs.lammps.org/pair_list.html) read from a list file (harmonic, morse, lj126 and quartic
+# bench-packages: MISC
+# bench-styles: pair:hybrid/overlay pair:list pair:lj/cut fix:nve region:block atom:atomic
+# bench-inputs: w235mx_list_pairs.txt
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2
+# bench-skip-reason: Measured with native LAMMPS b332f28: the mpi2, mpi4, mpi2-omp2 runs drift from the native serial run beyond the tolerances (thermo: 27 values differ beyond rel 1e-7, abs 1e-9).
+# From the repository's native-parity case tests/oracle/w235mx_list.in.
+# lines, one per pair, one line with an unknown style that is skipped), overlaid on lj/cut through pair_style
+# hybrid/overlay as the docs' example does. The list pairs use raw coordinate differences (no neighbor list), so the
+# atoms are kept in a 3x3x3 simple cubic cell and the list lines are the pairs that are in range. Native: installed lmp.
+units           lj
+atom_style      atomic
+atom_modify     map array
+lattice         sc 0.9
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 0.6 3871 loop geom
+pair_style      hybrid/overlay lj/cut 1.5 list w235mx_list_pairs.txt 2.0
+pair_coeff      1 1 lj/cut 0.2 0.9
+pair_coeff      * * list
+pair_modify     shift yes
+fix             1 all nve
+timestep        0.002
+thermo_style    custom step pe evdwl ke press
+thermo_modify   format float %.15g
+thermo          25
+run             150

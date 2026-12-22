@@ -1,0 +1,24 @@
+# bench: fix bond/create/angle (aconstrain 100 180) on 14 four-bead chains (56 atoms, periodic box 12, atom_style angle): new bonds within 2.0 whose two atoms pass the angle test, an event every 2 steps with prob 0.8, 30 steps
+# bench-packages: MC MOLECULE
+# bench-styles: pair:lj/cut bond:harmonic angle:harmonic fix:bond/create/angle fix:nve atom:angle
+# bench-inputs: w224mc_bondcreateangle_chains.data
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# bench-skip-variants: mpi2 mpi4 mpi2-omp2 gpu-mpi2
+# bench-skip-reason: bond/create/angle draws its random numbers per MPI rank
+# From the repository's native-parity case tests/oracle/w224mc_bondcreateangle.in.
+units           lj
+atom_style      angle
+read_data       w224mc_bondcreateangle_chains.data extra/bond/per/atom 6 extra/angle/per/atom 6 extra/special/per/atom 8
+pair_style      lj/cut 2.5
+pair_coeff      1 1 0.5 0.8
+bond_style      harmonic
+bond_coeff      1 30.0 1.0
+angle_style     harmonic
+angle_coeff     1 10.0 120.0
+velocity        all create 0.1 4928459 loop geom
+fix             integ all nve
+fix             bc all bond/create/angle 2 1 1 2.0 1 aconstrain 100 180 prob 0.8 12345
+thermo_style    custom step pe ke f_bc[1] f_bc[2]
+thermo_modify   format float %.15g
+thermo          1
+run             30

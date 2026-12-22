@@ -869,6 +869,8 @@ export class FixNH extends Fix {
     const step = this.sys.state.step, tc = this.tempCompute;
     tc.nhScalar = { step, value: tFinal.scalar };
     tc.nhVector = tFinal.vector ? { step, value: tFinal.vector } : null;
+    tc.invokedScalar = step;
+    if (tFinal.vector) tc.invokedVector = step;
   }
 
   // ------------------------------------------------------------------ run_style respa (run/respa.ts)

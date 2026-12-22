@@ -1,0 +1,29 @@
+# bench: pair_style comb - pure Cu fcc, fixed charges, 20 steps (LAMMPS examples/comb in.comb.Cu, cut down to 20 steps)
+# bench-packages: MANYBODY
+# bench-styles: pair:comb fix:nve region:block atom:charge
+# bench-potentials: ffield.comb
+# bench-compare: thermo=all atoms=all rel=1e-8 abs=1e-10
+# From the repository's native-parity case tests/oracle/w58comb_cu.in.
+units		metal
+atom_style	charge
+dimension       3
+boundary        p p p
+lattice  	fcc 3.615
+region		box block 0 3 0 3 0 3
+create_box	1 box
+create_atoms	1 box
+mass		1 63.54
+pair_style	comb
+pair_coeff	* * ffield.comb Cu
+neighbor	0.5 bin
+neigh_modify	every 1 delay 1 check yes
+fix		1 all nve
+timestep        0.00020
+thermo_style	custom step temp etotal pe evdwl ecoul press vol lx ly lz xz
+thermo_modify	norm yes format float %.15g
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity	all create 10.1 2398378
+thermo	  	1
+run  		20

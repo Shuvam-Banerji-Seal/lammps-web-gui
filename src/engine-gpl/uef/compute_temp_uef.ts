@@ -13,7 +13,19 @@ import { virialRot, type M3 } from './uef_utils';
 /** The fix that owns the rotation (fix nvt/uef, npt/uef): its current rotation matrix. */
 export interface UefRotationSource {
   getRot(out: M3): void;
+  /** get_ext_flags: the directions of the fix's ext keyword. */
+  getExtFlags(): [boolean, boolean, boolean];
 }
+
+/**
+ * modify->get_fix_by_style("^n[vp]t/uef").front(), as both uef computes look up their fix in init, with their
+ * "Can't use compute ... without defining a fix nvt/npt/uef" error when there is none.
+ */
+export const firstUefFix = (sys: System, style: string): UefRotationSource => {
+  const fix = sys.fixes.find((f) => /^n[vp]t\/uef/.test(f.style));
+  if (!fix) throw new StyleError(`Can't use compute ${style} without defining a fix nvt/npt/uef`);
+  return fix as unknown as UefRotationSource;
+};
 
 /**
  * compute temp/uef (docs.lammps.org/compute_temp_uef.html, the fix nvt/uef page: "compute ID group temp/uef" is
@@ -31,6 +43,15 @@ export class ComputeTempUef extends ComputeTemp {
 
   constructor(sys: System, id: string, group: string, args: string[]) {
     super(sys, id, group, args);
+  }
+
+  /**
+   * ComputeTempUef::init (src/UEF/compute_temp_uef.cpp at b332f28): ComputeTemp::init, then the rotation comes from the
+   * first fix whose style matches ^n[vp]t/uef, so a compute temp/uef that the input defines itself works too.
+   */
+  init(): void {
+    super.init();
+    this.source = firstUefFix(this.sys, 'temp/uef');
   }
 
   /** Set by the owning fix: where the rotation matrix comes from. */

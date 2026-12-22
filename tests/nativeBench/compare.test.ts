@@ -50,6 +50,12 @@ describe('reading native output', () => {
     expect(parseThermo(LOG, ['step', 'temp'])).toEqual([]);
   });
 
+  it('reads past the lines fix colvars prints between thermo rows', () => {
+    const log = ['Step Temp', '0 1.5', '10 1.2', 'Synchronizing (emptying the buffer of) trajectory file "scn.colvars.traj".',
+      'Saving collective variables state to "scn.colvars.state".', '20 0.8', 'Loop time of 0.01 on 1 procs'].join('\n');
+    expect(parseThermo(log, ['step', 'temp']).map((r) => r.step)).toEqual([0, 10, 20]);
+  });
+
   it('reads multi-frame dumps', () => {
     const frames = parseDump(dump(0, [[1, 1, 0.5, 0, 0, 1, 0, 0, 0.1, 0, 0]]) + dump(10, [[1, 1, 0.6, 0, 0, 1, 0, 0, 0.2, 0, 0]]));
     expect(frames).toHaveLength(2);
@@ -156,6 +162,12 @@ describe('comparing runs', () => {
     const tol6 = { ...tol, filerel: 1e-6, fileabs: 1e-12 };
     expect(compareTextFile('a.txt', '# Time-averaged data\n10 1.0 2.0\n', '# Time-averaged data\n10 1.0000000001 2.0\n', tol6).ok).toBe(true);
     expect(compareTextFile('a.txt', '10 1.0 2.0\n', '10 1.0 2.1\n', tol6).ok).toBe(false);
+    // numbers inside a token (dump yaml "-2.77," and dump extxyz "Potential_energy=-631.17" or "Stress="1.5") are
+    // compared within the tolerance; the words around them exactly
+    expect(compareTextFile('a.yaml', '- [ 1 , -6.77336805325309, ]\n', '- [ 1 , -6.773368053253092, ]\n', tol6).ok).toBe(true);
+    expect(compareTextFile('a.xyz', 'Potential_energy=-631.1745506517108 Stress="1.5 2"\n', 'Potential_energy=-631.174550651711 Stress="1.5 2"\n', tol6).ok).toBe(true);
+    expect(compareTextFile('a.xyz', 'Potential_energy=-631.17\n', 'Kinetic_energy=-631.17\n', tol6).ok).toBe(false);
+    expect(compareTextFile('a.yaml', '- [ 1 , 2.0, ]\n', '- [ 1 , 2.1, ]\n', tol6).ok).toBe(false);
     expect(compareTextFile('a.txt', '10 1.0\n', '10 1.0 2.0\n', tol6).detail).toBe('3 tokens vs 2 in the reference');
     expect(compareTextFile('s.data', 'LAMMPS data file via write_data, version 7 Feb 2024\n\n500 atoms\n', 'LAMMPS data file written by the web engine\n\n500 atoms\n', tol6).ok).toBe(true);
     // write_data lists atoms in the order the ranks own them

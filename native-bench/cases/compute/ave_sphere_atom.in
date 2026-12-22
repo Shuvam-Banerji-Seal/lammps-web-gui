@@ -1,0 +1,28 @@
+# bench: compute ave/sphere/atom cutoff 1.6 on a fluid of 108 lj atoms (fcc 0.8442, velocity create 1.2), 20 steps of nve; the density and temperature of the sphere around each atom are dumped at step 20 and summed in thermo
+# bench-packages: EXTRA-COMPUTE
+# bench-styles: pair:lj/cut fix:nve compute:ave/sphere/atom compute:reduce dump:custom region:block atom:atomic
+# bench-files: w227xc_ave_sphere.dump
+# bench-compare: thermo=all atoms=none filerel=1e-12
+# From the repository's native-parity case tests/oracle/w227xc_ave_sphere.in.
+units           lj
+atom_style      atomic
+lattice         fcc 0.8442
+region          box block 0 3 0 3 0 3
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+# create_atoms numbers atoms per MPI rank, so the IDs (and every per-atom comparison) would depend on the
+# rank count; renumbering them in spatial order gives the same IDs on any number of ranks
+reset_atoms     id sort yes
+velocity        all create 1.2 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+compute         av all ave/sphere/atom cutoff 1.6
+compute         avS all reduce sum c_av[1] c_av[2]
+dump            d1 all custom 20 w227xc_ave_sphere.dump id c_av[1] c_av[2]
+dump_modify     d1 sort id format float %.15g
+fix             1 all nve
+thermo_style    custom step pe ke c_avS[1] c_avS[2]
+thermo_modify   format float %.15g
+thermo          10
+run             20

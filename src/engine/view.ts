@@ -7,6 +7,14 @@ export const TYPE_COLORS = ['#7aa6d8', '#e07a5f', '#81b29a', '#f2cc8f', '#b28dff
 export type FrameEvent = Extract<EngineEvent, { kind: 'frame' }>;
 
 /**
+ * The axis that points up in the 3D view: z for a 3D system that is periodic in x and y only (a slab, a film between walls,
+ * grains under gravity), so that its floor lies flat; y otherwise. dump image has z up for every 3D system
+ * (docs.lammps.org/dump_image.html, the defaults: "up = 0 0 1 (for 3d)", "up = 0 1 0 (for 2d)").
+ */
+export const upAxisOf = (box: Pick<FrameEvent['box'], 'periodic'>, dims: number): 'y' | 'z' =>
+  dims === 3 && box.periodic[0] && box.periodic[1] && !box.periodic[2] ? 'z' : 'y';
+
+/**
  * Median length of the bonds whose atoms are less than half a box length apart in every direction (a bond across a
  * periodic boundary joins wrapped positions and is skipped), from at most `sample` bonds; null without such bonds.
  */

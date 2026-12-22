@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EngineHost } from '../src/engine/host';
 import type { FromEngine, ToEngine } from '../src/engine/protocol';
 import type { EngineEvent } from '../src/engine/types';
+import { upAxisOf } from '../src/engine/view';
 
 /*
  * The notebook's 3D view says "Run a cell with create_atoms to see the system here". The engine sends pictures during a
@@ -44,5 +45,13 @@ describe('the picture of a cell without a run', () => {
   it('is not made for an empty box, nor in a session without a 3D view', async () => {
     expect(await cells([BOX])).toEqual([[]]);
     expect(await cells([`${BOX}create_atoms 1 box\n`], 0)).toEqual([[]]);
+  });
+});
+
+describe('the axis that points up in the notebook view', () => {
+  it('is z for slabs and grains on a floor, y for bulk systems, clusters and 2d systems', () => {
+    const up = (a: boolean, b: boolean, c: boolean, dims = 3) => upAxisOf({ periodic: [a, b, c] }, dims);
+    expect(up(true, true, false)).toBe('z');
+    expect([up(true, true, true), up(false, false, false), up(true, false, false), up(true, true, false, 2)]).toEqual(['y', 'y', 'y', 'y']);
   });
 });

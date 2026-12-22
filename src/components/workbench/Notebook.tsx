@@ -18,7 +18,7 @@ import type { VisualizationConfig } from '../../types';
 import { EngineClient } from '../../engine/client';
 import type { BackendChoice, FromEngine } from '../../engine/protocol';
 import type { EngineEvent, ThermoKeyword, ThermoRow } from '../../engine/types';
-import { frameToMoleculeData, typeColors, typicalBondLength, type FrameEvent } from '../../engine/view';
+import { frameToMoleculeData, typeColors, typicalBondLength, upAxisOf, type FrameEvent } from '../../engine/view';
 import { filesReadBy, formatNumber } from '../../engine/script';
 import { useInputFiles, type ImportSource } from './notebook/useInputFiles';
 import { useFullscreen } from './notebook/useFullscreen';
@@ -461,7 +461,7 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
     const dims = hi[2] - lo[2] > 0 && shownFrame.x.some((_, k) => k % 3 === 2 && shownFrame.x[k] !== 0) ? 3 : 2;
     const vol = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (dims === 3 ? hi[2] - lo[2] : 1);
     const spacing = Math.pow(vol / Math.max(1, data.atoms.length), 1 / dims);
-    const base = vizConfig(spacing * atomRadius, Math.max(1, ...Object.keys(data.atomTypes).map(Number)), isDarkTheme(theme));
+    const base = { ...vizConfig(spacing * atomRadius, Math.max(1, ...Object.keys(data.atomTypes).map(Number)), isDarkTheme(theme)), upAxis: upAxisOf(shownFrame.box, dims) };
     // a bonded system: the balls are sized from the typical bond length (radius about a quarter of it), so the bonds
     // show between them, and the sticks scale with it (0.12 * bondScale is the stick radius)
     const bondLen = shownFrame.bonds && data.bonds.length ? typicalBondLength(shownFrame, shownFrame.bonds) : null;

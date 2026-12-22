@@ -319,7 +319,9 @@ export type EngineEvent =
   /**
    * bonds: the atom ID pairs of the bonds (a1 b1 a2 b2 ..., bonds of type > 0), sent with the first frame of a run and then
    * only when the topology changed; a frame without it keeps the last bonds received.
+   * still: the atoms as a cell left them outside a run (create_atoms, read_data, displace_atoms, ...), for the 3D view;
+   * not a frame of the trajectory.
    */
-  | { kind: 'frame'; step: number; x: Float64Array; image: Int32Array; type: Int32Array; id: Int32Array; box: SimBox; v?: Float64Array; mass?: Float64Array; bonds?: Int32Array }
+  | { kind: 'frame'; step: number; x: Float64Array; image: Int32Array; type: Int32Array; id: Int32Array; box: SimBox; v?: Float64Array; mass?: Float64Array; bonds?: Int32Array; still?: true }
   | { kind: 'error'; message: string; line: number; command: string }
   | { kind: 'done'; steps: number; seconds: number; backend: string };

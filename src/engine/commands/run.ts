@@ -318,16 +318,36 @@ interface RunOpts {
   commands: string[];
 }
 
+/** A number that changes with the atoms' positions, types and bonds and with the box (a checksum, not kept anywhere). */
+const atomsShown = (sys: System): number => {
+  const s = sys.state, b = s.topo.bonds;
+  let h = s.n + 1e-3 * b.n;
+  for (let i = 0; i < 3 * s.n; i++) h += s.x[i] * (1 + 1e-3 * (i & 1023));
+  for (let i = 0; i < s.n; i++) h += s.type[i] * (1 + 1e-2 * (i & 255));
+  for (let k = 0; k < 3; k++) h += (k + 2) * s.box.lo[k] + (k + 5) * s.box.hi[k] + (k + 8) * s.box.tilt[k];
+  return h;
+};
+
+/**
+ * The atoms as a cell left them, when no frame has shown them yet: without it the 3D view stays empty after create_atoms or
+ * read_data until the first run.
+ */
+export const emitStill = (sys: System): void => {
+  if (sys.hasBox && sys.state.n > 0 && atomsShown(sys) !== sys.frameShown) emitFrame(sys, true);
+};
+
 /** Emits a frame for the 3D view. */
-export const emitFrame = (sys: System): void => {
+export const emitFrame = (sys: System, still = false): void => {
   if (!sys.hasBox) return;
   const s = sys.state;
+  sys.frameShown = atomsShown(sys);
   const ev: FrameEventOut = {
     kind: 'frame', step: s.step, x: Float64Array.from(s.x.subarray(0, 3 * s.n)), image: Int32Array.from(s.image.subarray(0, 3 * s.n)),
     type: Int32Array.from(s.type.subarray(0, s.n)), id: Int32Array.from(s.id.subarray(0, s.n)),
     box: { ...s.box, lo: [...s.box.lo], hi: [...s.box.hi], periodic: [...s.box.periodic], tilt: [...s.box.tilt], boundary: s.box.boundary.map((f) => [f[0], f[1]]) as typeof s.box.boundary, minLo: [...s.box.minLo], minHi: [...s.box.minHi] },
   };
-  if (sys.frameVelocities) {
+  if (still) ev.still = true;
+  else if (sys.frameVelocities) {
     ev.v = Float64Array.from(s.v.subarray(0, 3 * s.n));
     const mass = new Float64Array(s.n);
     for (let i = 0; i < s.n; i++) mass[i] = massOf(s, i);

@@ -50,11 +50,42 @@ export class EngineHost {
 
   constructor(private post: (msg: FromEngine, transfer?: Transferable[]) => void) {}
 
+  /** The reset, backend and exec messages taken so far, one after the other (see handle). */
+  private queue: Promise<void> = Promise.resolve();
+  /** Cells sent so far, and how many of them the last stop (or reset) covers: those not started yet do not run. */
+  private sent = 0;
+  private stopped = 0;
+
+  /** Runs `job` once every message before it is done; a failed one does not hold up the next. */
+  private inOrder(job: () => Promise<void>): Promise<void> {
+    const done = this.queue.then(job);
+    this.queue = done.catch(() => {});
+    return done;
+  }
+
+  /** Stops the running cell and the ones waiting behind it. */
+  private stop(): void {
+    this.stopped = this.sent;
+    this.session?.cancel();
+  }
+
+  /**
+   * Takes one message. The worker's onmessage does not wait for the message before, and a reset takes a while (the
+   * device probe asks for the GPU adapter and may measure the cores), so a cell can arrive before its session exists,
+   * and a backend change during a run. Reset, backend and exec therefore run in the order they came. A reset drops the
+   * system, so it first stops the cells before it. A stop and the files act at once.
+   */
   async handle(msg: ToEngine): Promise<void> {
-    if (msg.type === 'reset') return this.reset(msg.backend, msg.threads, msg.frameEvery, msg.frameVelocities ?? false, msg.partitions ?? 1, msg.partitionOutput ?? false);
-    if (msg.type === 'backend') return this.switchBackend(msg.backend, msg.threads);
-    if (msg.type === 'cancel') { this.session?.cancel(); return; }
-    if (msg.type === 'exec') return this.exec(msg.id, msg.text, msg.firstLine);
+    if (msg.type === 'reset') {
+      this.stop();
+      return this.inOrder(() => this.reset(msg.backend, msg.threads, msg.frameEvery, msg.frameVelocities ?? false, msg.partitions ?? 1, msg.partitionOutput ?? false));
+    }
+    if (msg.type === 'backend') return this.inOrder(() => this.switchBackend(msg.backend, msg.threads));
+    if (msg.type === 'cancel') { this.stop(); return; }
+    if (msg.type === 'exec') {
+      const nth = ++this.sent;
+      return this.inOrder(() => this.exec(msg.id, msg.text, msg.firstLine, nth));
+    }
     if (msg.type === 'file') {
       const name = normalizeFileName(msg.name);
       if (msg.text === null) { this.files.delete(name); this.session?.removeFile(name); return; }
@@ -168,8 +199,9 @@ export class EngineHost {
     this.ready(backend, note);
   }
 
-  private async exec(id: number, text: string, firstLine: number): Promise<void> {
-    if (!this.session) await this.reset('auto', 0, 0);
+  private async exec(id: number, text: string, firstLine: number, nth: number): Promise<void> {
+    if (!this.session && nth > this.stopped) await this.reset('auto', 0, 0);
+    if (nth <= this.stopped) { this.post({ type: 'finished', id, ok: false, cancelled: true }); return; }
     this.current = id;
     try {
       await this.session!.execute(text, firstLine);

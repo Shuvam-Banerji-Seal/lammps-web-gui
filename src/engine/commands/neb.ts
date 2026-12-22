@@ -4,7 +4,8 @@ import { StyleError } from '../force/types';
 import type { System } from '../system';
 import type { EngineEvent } from '../types';
 import { massOf } from '../atoms';
-import { initRun } from '../run/verlet';
+import { RunCancelled } from '../errors';
+import { initRun, yieldNow } from '../run/verlet';
 import { FixNeb } from '../fix/neb';
 import { ensureThermoComputes } from './run';
 import { fireSettings, type FireRunner, type LineminHook } from '../run/min';
@@ -59,6 +60,8 @@ import { libm } from '../libm';
 export interface NebHost {
   readonly replicaSystems: readonly System[];
   readonly backendLabel: string;
+  /** a stop was asked for (Session.cancel): the stage ends after its current iteration */
+  readonly isCancelled?: boolean;
   emit(ev: EngineEvent): void;
   /** the command's arguments as replica r parsed them (undefined: the same words for every replica) */
   argsOf(r: number): readonly string[] | undefined;
@@ -508,6 +511,11 @@ export const runNeb = async (host: NebHost, a: string[]): Promise<number> => {
       let lastThermo = -1;
       const replicaRows = (setup: boolean): void => { for (const sys of reps) host.replicaThermo?.(sys, setup); };
       if (host.replicaThermo) { replicaRows(true); lastThermo = start; }
+      // as in a run (runVerlet), the worker takes its messages (a stop) every 30 ms
+      let lastYield = performance.now();
+      const breathe = async (): Promise<void> => {
+        if (performance.now() - lastYield > 30) { await yieldNow(); lastYield = performance.now(); }
+      };
       if (fireRunner) {
         // native NEB::run: while (niter < N) { minimize->run(nevery); print_status(); if (stop_condition) break; }
         const runner: FireRunner = fireRunner;
@@ -521,12 +529,14 @@ export const runNeb = async (host: NebHost, a: string[]): Promise<number> => {
                 lastThermo = step;
                 nextThermo = every > 0 ? Math.min(nextThermo + every, stageLast) : stageLast;
               }
+              await breathe();
             },
-            cancelled: () => false,
+            cancelled: () => host.isCancelled === true,
           }, ftm2v);
           stepsDone += runner.niter - before;
           const step = reps[0].state.step;
           printRow(step);
+          if (host.isCancelled) return;
           if (stop !== 'max iterations') {
             if (host.replicaThermo && lastThermo !== step) { replicaRows(false); lastThermo = step; }
             return;
@@ -535,6 +545,12 @@ export const runNeb = async (host: NebHost, a: string[]): Promise<number> => {
         return;
       }
       for (let it = 0; it < n; it++) {
+        await breathe();
+        if (host.isCancelled) {
+          // the last step, when it has no row yet (as a stopped run)
+          if (it % nevery !== 0) printRow(reps[0].state.step);
+          return;
+        }
         quickminStep(reps);
         for (const sys of reps) sys.state.step++;
         evaluateAll(false);
@@ -561,6 +577,7 @@ export const runNeb = async (host: NebHost, a: string[]): Promise<number> => {
     fireStart();
     await stage(N1);
     fireEnd();
+    if (host.isCancelled) throw new RunCancelled();
     // the highest replica climbs (fix_neb.rst: the climbing replica's inter-replica force is converted)
     let hi = 0;
     for (let r = 1; r < nReps; r++) if (energies[r] > energies[hi]) hi = r;
@@ -574,6 +591,7 @@ export const runNeb = async (host: NebHost, a: string[]): Promise<number> => {
     fireStart();
     await stage(N2);
     fireEnd();
+    if (host.isCancelled) throw new RunCancelled();
   } finally {
     for (const f of fixes) f.active = false;
     reps.forEach((sys, r) => { sys.nb.every = saved[r].every; sys.nb.delay = saved[r].delay; sys.nb.check = saved[r].check; });

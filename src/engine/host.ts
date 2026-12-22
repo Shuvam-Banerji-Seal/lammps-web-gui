@@ -8,6 +8,7 @@ import { measureCores } from './coreProbe';
 import type { ForceBackend } from './types';
 import type { BackendChoice, FromEngine, ToEngine } from './protocol';
 import { normalizeFileName } from './fileName';
+import { EngineLoadError } from './loadFailure';
 
 /**
  * The engine side of the notebook protocol, independent of where it runs:
@@ -33,6 +34,8 @@ export class EngineHost {
   private session: Session | null = null;
   private backend: ForceBackend | null = null;
   private current = 0;
+  /** The current cell has sent an 'error' event. */
+  private errorShown = false;
   private frameEvery = 0;
   private frameVelocities = false;
   /** Files added by the notebook; kept across session resets. */
@@ -178,6 +181,7 @@ export class EngineHost {
           if (event.bonds) transfer.push(event.bonds.buffer);
           this.post({ type: 'event', id: this.current, event }, transfer);
         } else {
+          if (event.kind === 'error') this.errorShown = true;
           this.post({ type: 'event', id: this.current, event });
         }
       },
@@ -200,15 +204,19 @@ export class EngineHost {
   }
 
   private async exec(id: number, text: string, firstLine: number, nth: number): Promise<void> {
-    if (!this.session && nth > this.stopped) await this.reset('auto', 0, 0);
-    if (nth <= this.stopped) { this.post({ type: 'finished', id, ok: false, cancelled: true }); return; }
     this.current = id;
+    this.errorShown = false;
     try {
+      if (!this.session && nth > this.stopped) await this.reset('auto', 0, 0);
+      if (nth <= this.stopped) throw new RunCancelled();
       await this.session!.execute(text, firstLine);
       this.post({ type: 'finished', id, ok: true, cancelled: false });
     } catch (e) {
-      // EngineErrors were already emitted as 'error' events by the session
-      this.post({ type: 'finished', id, ok: false, cancelled: e instanceof RunCancelled });
+      const cancelled = e instanceof RunCancelled;
+      const notLoaded = e instanceof EngineLoadError ? 'start' : e instanceof Error && e.cause instanceof EngineLoadError ? 'command' : undefined;
+      // the session has sent an 'error' event for what went wrong in a command; the rest is told here
+      const reason = cancelled || this.errorShown ? undefined : e instanceof Error ? e.message : String(e);
+      this.post({ type: 'finished', id, ok: false, cancelled, ...(reason === undefined ? {} : { reason }), ...(notLoaded ? { notLoaded } : {}) });
     }
   }
 }

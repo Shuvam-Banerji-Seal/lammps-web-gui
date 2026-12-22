@@ -156,6 +156,7 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
   const [runInfo, setRunInfo] = useState<{ dt: number; units: string } | null>(null);
   const [runs, setRuns] = useState<Record<string, CellRun>>({});
   const [ready, setReady] = useState<Extract<FromEngine, { type: 'ready' }> | null>(null);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [frame, setFrame] = useState<FrameEvent | null>(null);
   /** The bonds of the last engine frame that sent them: a frame repeats them only when the topology changes. */
@@ -211,7 +212,10 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
   const stopAll = useRef(false);
 
   const client = useCallback((): EngineClient => {
-    if (!clientRef.current) clientRef.current = new EngineClient();
+    if (!clientRef.current) {
+      clientRef.current = new EngineClient();
+      clientRef.current.onReady = (info) => { setReady(info); setEngineError(null); };
+    }
     return clientRef.current;
   }, []);
   const inputFiles = useInputFiles(client);
@@ -232,9 +236,9 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
     setFiles({});
     setSeries([]);
     setRuns({});
-    const info = await client().reset(choice, recordEvery, nThreads, true, partitions);
+    // onReady shows the engine in use; one that does not start says so in its place
+    await client().reset(choice, recordEvery, nThreads, true, partitions).catch((e: Error) => setEngineError(e.message));
     sendInputs();
-    setReady(info);
   }, [client, recordEvery, traj, sendInputs, partitions]);
 
   // A notebook replaced from the library (New, Open, Import, Close): the engine starts over and imported output shows.
@@ -375,7 +379,7 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
     setBackend(choice);
     setThreads(nThreads);
     setReady(null);
-    setReady(await client().setBackend(choice, nThreads));
+    await client().setBackend(choice, nThreads).catch((e: Error) => setEngineError(e.message));
   };
 
   const updateText = (id: string, text: string) =>
@@ -589,7 +593,7 @@ const Notebook: React.FC<NotebookProps> = ({ theme, incoming = null, onIncomingT
           )}
         </label>
         <span className={`text-xs ${ct.muted}`} aria-live="polite">
-          {ready ? `${ready.auto && backend === 'auto' ? 'Auto: ' : ''}${ready.backend}${(ready.partitions ?? 1) > 1 ? ` · ${ready.partitions} partitions` : ''}${ready.note ? ` — ${ready.note}` : ''}` : 'starting engine…'}
+          {ready ? `${ready.auto && backend === 'auto' ? 'Auto: ' : ''}${ready.backend}${(ready.partitions ?? 1) > 1 ? ` · ${ready.partitions} partitions` : ''}${ready.note ? ` — ${ready.note}` : ''}` : engineError ?? 'starting engine…'}
         </span>
         <button className={`${btn} ${ct.button}`} onClick={() => fileInput.current?.click()}
           title="Add data, include or potential files; scripts refer to them by file name">

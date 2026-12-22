@@ -49,4 +49,13 @@ export type FromEngine =
   }
   | { type: 'event'; id: number; event: EngineEvent }
   | { type: 'file'; id: number; name: string; text: string; append: boolean; at?: number }
-  | { type: 'finished'; id: number; ok: boolean; cancelled: boolean };
+  | {
+    type: 'finished'; id: number; ok: boolean; cancelled: boolean;
+    /** Why the cell failed, when no 'error' event has said so (it failed outside a command). */
+    reason?: string;
+    /**
+     * A file of the engine did not load, and this worker cannot load it any more (loadFailure.ts). 'start': before the
+     * first command ran, so the cell can run again in a new worker; 'command': in the middle of the cell.
+     */
+    notLoaded?: 'start' | 'command';
+  };

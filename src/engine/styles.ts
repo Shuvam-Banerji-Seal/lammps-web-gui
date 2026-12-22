@@ -4,6 +4,7 @@ import type { Fix } from './fix/fix';
 import type { Handler } from './commands/args';
 import type { Compute } from './compute/compute';
 import { LAZY_GROUPS, type LazyGroup, type StyleKind, type StyleModule } from './lazyStyles';
+import { asLoadError } from './loadFailure';
 import type { NativeRandom, NativeRandomWord } from './nativeRandom';
 import type { TriBonusHook } from './triBonus';
 import { isRefusedStyle } from './refusedStyles';
@@ -245,6 +246,11 @@ export const loadStyleGroup = (g: LazyGroup): Promise<void> => {
       // the native PPPM helper (gpl_pppm) is read by the core PPPM through its slot, not through HOOKS
       const pppmHook = mod.HOOKS?.pppm;
       if (pppmHook) setPppmGplHook(pppmHook as PppmGplHook);
+    }).catch((e: unknown) => {
+      // a group that did not arrive is not loaded: left here, the next command would run without it (for the libm
+      // group, with the browser's Math functions in place of the C library's) and say nothing
+      loaded.delete(g.id);
+      throw asLoadError(e);
     });
     loaded.set(g.id, p);
   }

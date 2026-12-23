@@ -13,6 +13,14 @@ interface CameraRigProps {
   autoRotateSpeed: number;
   fov: number;
   up: UpAxis;
+  /** Where the camera stood in a canvas that this one replaces (a lost WebGL context); taken once, on mounting. */
+  pose?: React.RefObject<CameraPose | null>;
+}
+
+/** The place of the camera and the point it turns about (world units). */
+export interface CameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -27,6 +35,7 @@ const CameraRig: React.FC<CameraRigProps> = ({
   autoRotateSpeed,
   fov,
   up,
+  pose,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const camera = useThree(s => s.camera);
@@ -138,6 +147,17 @@ const CameraRig: React.FC<CameraRigProps> = ({
     camera.updateProjectionMatrix();
     invalidate();
   }, [boundingRadius]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A canvas that replaces a lost one goes on where the camera was (after the framing above, which also runs on mounting)
+  useEffect(() => {
+    const p = pose?.current;
+    if (!pose || !p) return;
+    pose.current = null;
+    camera.position.set(...p.position);
+    if (controlsRef.current) { controlsRef.current.target.set(...p.target); controlsRef.current.update(); }
+    else camera.lookAt(...p.target);
+    invalidate();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera && camera.fov !== fov) {

@@ -7,13 +7,14 @@ import { ELEMENT_DATA } from '../constants';
 import { typeAtomicNumbers } from '../services/elementTypes';
 import { measureSelection, MeasurementResult } from '../services/measure';
 import { getActiveGL, registerActiveGL } from '../services/glRegistry';
+import { canMakeContext, watchContext, type ContextWatch } from '../services/contextRecovery';
 import InstancedAtomMesh from './InstancedAtomMesh';
 import PointAtoms from './PointAtoms';
 import InstancedBondMesh from './InstancedBondMesh';
 import BondLines from './BondLines';
 import SimulationBox from './SimulationBox';
 import LightingRig from './LightingRig';
-import CameraRig from './CameraRig';
+import CameraRig, { type CameraPose } from './CameraRig';
 import AtomLabels from './AtomLabels';
 import MeasurementOverlay from './MeasurementOverlay';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary';
@@ -111,7 +112,13 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
   // The GL registry must not pin this renderer (and its scene) after unmount.
   const glRef = useRef<THREE.WebGLRenderer | null>(null);
   const glEntryRef = useRef<{ gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null>(null);
+  // A canvas whose WebGL context is gone for good is replaced by a new one (`canvasKey`), with the camera where it was.
+  const [canvasKey, setCanvasKey] = useState(0);
+  const [contextLost, setContextLost] = useState(false);
+  const watchRef = useRef<ContextWatch | null>(null);
+  const poseRef = useRef<CameraPose | null>(null);
   useEffect(() => () => {
+    watchRef.current?.stop();
     if (glRef.current && getActiveGL()?.gl === glRef.current) registerActiveGL(null);
   }, []);
   // With the viewer and the notebook both mounted, screenshots and recordings must read the canvas that
@@ -235,14 +242,7 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
 
   // Detect WebGL availability ONCE before mounting — prevents R3F from
   // flooding the console with retry errors in GPU-less environments.
-  const webglAvailable = useMemo(() => {
-    try {
-      const c = document.createElement('canvas');
-      return !!(c.getContext('webgl2') || c.getContext('webgl'));
-    } catch {
-      return false;
-    }
-  }, []);
+  const webglAvailable = useMemo(canMakeContext, []);
 
   if (!webglAvailable) {
     return (
@@ -261,6 +261,7 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
   return (
     <CanvasErrorBoundary>
       <Canvas
+        key={canvasKey}
         shadows={shadowsEnabled ? 'percentage' : false}
         camera={{ position: [boundingRadius, boundingRadius * 0.8, boundingRadius], fov: config.fov }}
         dpr={effectiveDpr}
@@ -270,10 +271,21 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
         // Recording forces continuous frames so captured video has motion.
         // A module kept mounted behind another one (src/App.tsx) draws nothing until it is shown again.
         frameloop={!moduleActive ? 'never' : autoRotate || forceContinuousRender ? 'always' : 'demand'}
-        onCreated={({ gl, scene, camera }) => {
+        onCreated={({ gl, scene, camera, get }) => {
           glRef.current = gl;
           glEntryRef.current = { gl, scene, camera };
           if (moduleActive) registerActiveGL(glEntryRef.current);
+          watchRef.current?.stop();
+          watchRef.current = watchContext(gl.domElement, {
+            onLost: () => {
+              const target = (get().controls as { target?: THREE.Vector3 } | null)?.target;
+              poseRef.current = { position: [camera.position.x, camera.position.y, camera.position.z], target: target ? [target.x, target.y, target.z] : [0, 0, 0] };
+              setContextLost(true);
+            },
+            // demand mode draws only when asked to
+            onRestored: () => { poseRef.current = null; setContextLost(false); get().invalidate(); },
+            onReplace: () => { setCanvasKey((k) => k + 1); setContextLost(false); },
+          });
         }}
         gl={{
           antialias: atoms.length <= 20000,
@@ -343,8 +355,21 @@ const MoleculeCanvas: React.FC<MoleculeCanvasProps> = ({
           autoRotateSpeed={config.autoRotateSpeed}
           fov={config.fov}
           up={config.upAxis ?? 'y'}
+          pose={poseRef}
         />
       </Canvas>
+
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-gray-900/80 p-6 text-center text-gray-100" role="status">
+          <p className="text-sm font-medium">The browser took the 3D view away</p>
+          <p className="max-w-xs text-xs leading-relaxed text-gray-300">
+            The graphics card is probably out of memory. A running simulation goes on. The view comes back by itself as soon as there is room.
+          </p>
+          <button type="button" onClick={() => watchRef.current?.retry()} className="rounded-lg border border-gray-500 px-3 py-1.5 text-xs transition-colors hover:bg-gray-700">
+            Try now
+          </button>
+        </div>
+      )}
 
       {/* Colour-map legend — DOM overlay */}
       {isContinuous(config.colorBy) && (
